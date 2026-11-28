@@ -128,6 +128,8 @@ pub fn random_salt() -> String {
 }
 
 pub fn derive_key(password: &str, kdf: &KdfParams) -> AppResult<MasterKey> {
+    // Единая проверка для всех путей: разблокировка, создание и импорт бэкапа.
+    kdf.validate()?;
     let salt = STANDARD.decode(&kdf.salt).map_err(err)?;
     let params = Params::new(
         kdf.memory_kib,

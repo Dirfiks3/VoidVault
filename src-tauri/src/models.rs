@@ -62,6 +62,37 @@ impl KdfParams {
             salt,
         }
     }
+
+    /// Параметры KDF приходят из локальной БД и из imported-бэкапа — то есть
+    /// из файлов, которые злоумышленник может подменить. Без жёстких границ
+    /// подмена `memoryKib` или `iterations` превращает разблокировку в DoS:
+    /// Argon2id съест всю память или будет крутиться часами.
+    pub fn validate(&self) -> crate::error::AppResult<()> {
+        use crate::error::{err, AppError};
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        if self.algorithm != "argon2id" {
+            return Err(AppError::new("Неподдерживаемый алгоритм KDF"));
+        }
+        if !(1024..=262_144).contains(&self.memory_kib) {
+            return Err(AppError::new("Недопустимый объём памяти KDF"));
+        }
+        if !(1..=10).contains(&self.iterations) {
+            return Err(AppError::new("Недопустимое число итераций KDF"));
+        }
+        if !(1..=8).contains(&self.parallelism) {
+            return Err(AppError::new("Недопустимая параллельность KDF"));
+        }
+        // AES-256-GCM ждёт ровно 32 байта; любой другой размер здесь не имеет смысла.
+        if self.hash_len != 32 {
+            return Err(AppError::new("Недопустимая длина ключа KDF"));
+        }
+        let salt = STANDARD.decode(&self.salt).map_err(err)?;
+        if salt.len() != 16 {
+            return Err(AppError::new("Недопустимая длина соли KDF"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -178,4 +209,51 @@ pub struct GeneratedSecret {
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardStatus {
     pub expires_in_seconds: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crypto::random_salt;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    #[test]
+    fn default_kdf_parameters_are_valid() {
+        KdfParams::defaults(random_salt()).validate().unwrap();
+    }
+
+    #[test]
+    fn tampered_kdf_parameters_are_rejected() {
+        let mut params = KdfParams::defaults(random_salt());
+        params.memory_kib = u32::MAX;
+        assert!(params.validate().is_err());
+
+        let mut params = KdfParams::defaults(random_salt());
+        params.iterations = 10_000;
+        assert!(params.validate().is_err());
+
+        let mut params = KdfParams::defaults(random_salt());
+        params.parallelism = 64;
+        assert!(params.validate().is_err());
+
+        let mut params = KdfParams::defaults(random_salt());
+        params.hash_len = 16;
+        assert!(params.validate().is_err());
+
+        let mut params = KdfParams::defaults(random_salt());
+        params.hash_len = 1024;
+        assert!(params.validate().is_err());
+
+        let mut params = KdfParams::defaults(random_salt());
+        params.algorithm = "md5".into();
+        assert!(params.validate().is_err());
+
+        let mut params = KdfParams::defaults(random_salt());
+        params.salt = "not-base64!!!".into();
+        assert!(params.validate().is_err());
+
+        let mut params = KdfParams::defaults(random_salt());
+        params.salt = STANDARD.encode([0u8; 8]);
+        assert!(params.validate().is_err());
+    }
 }

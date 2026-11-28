@@ -6,12 +6,18 @@ use crate::{
     db::{self, StoredItem},
     error::{err, AppError, AppResult},
     models::{ImportMode, ImportResult, KdfParams},
+    security::constant_time_eq,
     state::VaultState,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+/// Внешний файл не должен заставлять приложение читать и декодировать
+/// гигабайты данных до того, как мы вообще проверим пароль бэкапа.
+const MAX_BACKUP_BYTES: usize = 16 * 1024 * 1024;
+const MAX_IMPORT_ITEMS: usize = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,6 +81,9 @@ pub fn import_vault(
     mode: ImportMode,
     backup_password: Option<String>,
 ) -> AppResult<ImportResult> {
+    if text.len() > MAX_BACKUP_BYTES {
+        return Err(AppError::new("Бэкап слишком большой"));
+    }
     let mut lines = text.lines();
     let header = lines
         .next()
@@ -102,8 +111,11 @@ pub fn import_vault(
     if payload.version != 1 {
         return Err(AppError::new("Неподдерживаемая версия бэкапа"));
     }
+    if payload.items.len() > MAX_IMPORT_ITEMS {
+        return Err(AppError::new("Слишком много записей в бэкапе"));
+    }
     let verifier = decrypt_field(&backup_key, AAD_VERIFIER, &payload.verifier)?;
-    if verifier != VERIFIER_PLAINTEXT {
+    if !constant_time_eq(verifier.as_bytes(), VERIFIER_PLAINTEXT.as_bytes()) {
         return Err(AppError::new("Неверный пароль бэкапа"));
     }
 
@@ -179,6 +191,9 @@ pub fn import_from_file(
     mode: ImportMode,
     backup_password: Option<String>,
 ) -> AppResult<ImportResult> {
+    if std::fs::metadata(path).map_err(err)?.len() as usize > MAX_BACKUP_BYTES {
+        return Err(AppError::new("Бэкап слишком большой"));
+    }
     let contents = std::fs::read_to_string(path).map_err(err)?;
     import_vault(state, &contents, mode, backup_password)
 }
@@ -389,5 +404,21 @@ mod tests {
         )
         .is_err());
         cleanup(fixture);
+    }
+
+    #[test]
+    fn oversized_backup_is_rejected_before_parsing() {
+        let fixture = fixture();
+        let text = format!("{}\n{}", BACKUP_HEADER, "A".repeat(MAX_BACKUP_BYTES));
+        let error = import_vault(&fixture.state, &text, ImportMode::Merge, None).unwrap_err();
+        assert!(error.to_string().contains("слишком большой"));
+        cleanup(fixture);
+    }
+
+    #[test]
+    fn derive_key_rejects_tampered_kdf_from_untrusted_file() {
+        let mut kdf = KdfParams::defaults(random_salt());
+        kdf.memory_kib = u32::MAX;
+        assert!(derive_key("any password", &kdf).is_err());
     }
 }

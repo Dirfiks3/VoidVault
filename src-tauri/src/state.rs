@@ -42,8 +42,15 @@ impl VaultState {
             .filter(|minutes| [1, 5, 15].contains(minutes))
             .unwrap_or(DEFAULT_AUTO_LOCK_MINUTES);
 
+        if let Some(version) = db::get_meta(&conn, "schemaVersion")? {
+            if version != db::SCHEMA_VERSION {
+                return Err(AppError::new("Неподдерживаемая версия хранилища"));
+            }
+        }
+
         let kdf = db::get_meta(&conn, "kdf")?
-            .and_then(|value| serde_json::from_str::<KdfParams>(&value).ok());
+            .and_then(|value| serde_json::from_str::<KdfParams>(&value).ok())
+            .filter(|kdf| kdf.validate().is_ok());
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -201,6 +208,39 @@ mod tests {
 
     fn cleanup(path: std::path::PathBuf) {
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn unsupported_schema_version_is_rejected() {
+        let path = std::env::temp_dir().join(format!(
+            "voidvault-schema-test-{}.sqlite3",
+            Uuid::new_v4()
+        ));
+        let conn = db::open(&path).unwrap();
+        db::set_meta(&conn, "schemaVersion", "999").unwrap();
+        drop(conn);
+
+        let conn = Connection::open(&path).unwrap();
+        assert!(VaultState::new(conn).is_err());
+        cleanup(path);
+    }
+
+    #[test]
+    fn tampered_kdf_is_not_loaded_from_database() {
+        let path = std::env::temp_dir().join(format!(
+            "voidvault-kdf-test-{}.sqlite3",
+            Uuid::new_v4()
+        ));
+        let conn = db::open(&path).unwrap();
+        let mut kdf = KdfParams::defaults(random_salt());
+        kdf.memory_kib = u32::MAX;
+        db::set_meta(&conn, "kdf", &serde_json::to_string(&kdf).unwrap()).unwrap();
+        drop(conn);
+
+        let conn = Connection::open(&path).unwrap();
+        let state = VaultState::new(conn).unwrap();
+        assert!(state.kdf().is_none());
+        cleanup(path);
     }
 
     #[test]

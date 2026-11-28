@@ -161,7 +161,7 @@ export function SecurityRibbon() {
           {item.label}
         </span>
       ))}
-      <span className="mono ml-auto text-[10px] text-[var(--void-text-muted)]">v0.2.0</span>
+      <span className="mono ml-auto text-[10px] text-[var(--void-text-muted)]">v0.3.0</span>
     </div>
   );
 }
