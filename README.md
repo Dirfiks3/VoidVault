@@ -133,7 +133,7 @@ VOIDVAULT 1
    Get-FileHash .\VoidVault_0.3.0_x64-setup.exe -Algorithm SHA256
    ```
 
-3. В [Actions](https://github.com/Dirfiks3/VoidVault/actions/runs/45467967708) проверь attestation: бинарник должен быть собран из того же коммита, что и релиз.
+3. В [Actions](https://github.com/Dirfiks3/VoidVault/actions/runs/46182000608) проверь attestation: бинарник должен быть собран из того же коммита, что и релиз.
 
 Не используй административную учётную запись для ежедневной работы. Включай Secure Boot, HVCI и Credential Guard в Windows. Если на машине уже есть RAT с правами ядра, никакое приложение не спасёт секреты.
 
