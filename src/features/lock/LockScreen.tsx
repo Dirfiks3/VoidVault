@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { KeyfilePicker } from "../../components/KeyfilePicker";
 import { Button, Icon, TextInput } from "../../components/ui";
 import { api, errorMessage } from "../../lib/ipc";
 import { useVaultStore } from "../../store/vaultStore";
@@ -12,12 +13,14 @@ export function LockScreen() {
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [keyfilePath, setKeyfilePath] = useState("");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [assessment, setAssessment] = useState<PasswordAssessment | null>(null);
 
   const isCreate = !status?.exists;
+  const keyfileRequired = status?.keyfileRequired ?? false;
   const bits = assessment?.entropyBits ?? 0;
   const strength = Math.min(100, bits);
 
@@ -51,10 +54,14 @@ export function LockScreen() {
       setError("Пароли не совпадают");
       return;
     }
+    if (!isCreate && keyfileRequired && !keyfilePath) {
+      setError("Выберите файл ключа");
+      return;
+    }
     setBusy(true);
     try {
-      if (isCreate) await createVault(password);
-      else await unlock(password);
+      if (isCreate) await createVault(password, keyfilePath || undefined);
+      else await unlock(password, keyfilePath || undefined);
       setPassword("");
       setConfirm("");
     } catch (caught) {
@@ -145,6 +152,19 @@ export function LockScreen() {
                 </div>
               </div>
             </>
+          )}
+
+          {(isCreate || keyfileRequired) && (
+            <KeyfilePicker
+              value={keyfilePath}
+              onChange={setKeyfilePath}
+              badge={isCreate ? "необязательно" : "обязателен"}
+              hint={
+                isCreate
+                  ? "Содержимое файла смешивается с мастер-паролем через SHA-256. Сам файл не копируется и не хранится — без него хранилище не открыть."
+                  : "Нужен тот же файл, который использовался при создании хранилища."
+              }
+            />
           )}
 
           {error && (

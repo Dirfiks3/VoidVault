@@ -9,10 +9,16 @@ use aes_gcm::{
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rand::RngCore;
-use std::ops::{Deref, DerefMut};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::{BufReader, Read},
+    ops::{Deref, DerefMut},
+};
 use zeroize::Zeroizing;
 
 pub const KEY_BYTES: usize = 32;
+pub const KEYFILE_BYTES: usize = 32;
 pub const NONCE_BYTES: usize = 12;
 pub const BACKUP_HEADER: &str = "VOIDVAULT 1";
 pub const VERIFIER_PLAINTEXT: &str = "VOIDVAULT-OK";
@@ -127,7 +133,33 @@ pub fn random_salt() -> String {
     STANDARD.encode(bytes)
 }
 
-pub fn derive_key(password: &str, kdf: &KdfParams) -> AppResult<MasterKey> {
+/// Потоково хэширует локальный файл: в память попадает только буфер чтения и
+/// 32-байтовый дайджест. Пустой файл отклоняется, чтобы «ключом» случайно не
+/// оказался пустой файл без единого байта энтропии.
+pub fn hash_keyfile(path: &str) -> AppResult<Zeroizing<Vec<u8>>> {
+    let file = File::open(path).map_err(err)?;
+    let mut reader = BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buffer = Zeroizing::new(vec![0u8; 8 * 1024]);
+    let mut total = 0usize;
+    loop {
+        let read = reader.read(&mut buffer[..]).map_err(err)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        total += read;
+    }
+    if total == 0 {
+        return Err(crate::error::AppError::new("Файл ключа пуст"));
+    }
+    Ok(Zeroizing::new(hasher.finalize().to_vec()))
+}
+
+/// Без ключевого файла материалом остаётся ровно пароль, поэтому старые базы
+/// и бэкапы открываются байт-в-байт так же, как раньше. С файлом к паролю
+/// добавляется 32-байтовый SHA-256, и всё вместе уходит в Argon2id.
+pub fn derive_key(password: &str, kdf: &KdfParams, keyfile: Option<&[u8]>) -> AppResult<MasterKey> {
     // Единая проверка для всех путей: разблокировка, создание и импорт бэкапа.
     kdf.validate()?;
     let salt = STANDARD.decode(&kdf.salt).map_err(err)?;
@@ -139,11 +171,35 @@ pub fn derive_key(password: &str, kdf: &KdfParams) -> AppResult<MasterKey> {
     )
     .map_err(err)?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+
+    let mut material = Zeroizing::new(Vec::with_capacity(password.len() + KEYFILE_BYTES));
+    material.extend_from_slice(password.as_bytes());
+    if let Some(digest) = keyfile {
+        if digest.len() != KEYFILE_BYTES {
+            return Err(crate::error::AppError::new("Некорректный хэш файла ключа"));
+        }
+        material.extend_from_slice(digest);
+    }
+
     let mut key = MasterKey::zeroed();
     argon2
-        .hash_password_into(password.as_bytes(), &salt, &mut key[..])
+        .hash_password_into(&material[..], &salt, &mut key[..])
         .map_err(err)?;
     Ok(key)
+}
+
+/// Удобная обёртка для путей, где файл задан путём, а не готовым дайджестом.
+pub fn derive_key_with_path(
+    password: &str,
+    kdf: &KdfParams,
+    keyfile_path: Option<&str>,
+) -> AppResult<MasterKey> {
+    let keyfile = keyfile_path.map(hash_keyfile).transpose()?;
+    derive_key(
+        password,
+        kdf,
+        keyfile.as_ref().map(|digest| digest.as_slice()),
+    )
 }
 
 fn cipher(key: &MasterKey) -> AppResult<Aes256Gcm> {
@@ -174,7 +230,9 @@ pub fn decrypt_bytes(key: &MasterKey, aad: &str, blob: &str) -> AppResult<Vec<u8
     }
     let raw = STANDARD.decode(blob).map_err(err)?;
     if raw.len() < NONCE_BYTES {
-        return Err(crate::error::AppError::new("Повреждённые зашифрованные данные"));
+        return Err(crate::error::AppError::new(
+            "Повреждённые зашифрованные данные",
+        ));
     }
     let (nonce, ciphertext) = raw.split_at(NONCE_BYTES);
     cipher(key)?
@@ -231,21 +289,57 @@ mod tests {
     #[test]
     fn derive_key_is_deterministic_for_same_kdf() {
         let kdf = test_kdf();
-        let first = derive_key("correct horse battery staple", &kdf).unwrap();
-        let second = derive_key("correct horse battery staple", &kdf).unwrap();
+        let first = derive_key("correct horse battery staple", &kdf, None).unwrap();
+        let second = derive_key("correct horse battery staple", &kdf, None).unwrap();
         assert_eq!(&first[..], &second[..]);
     }
 
     #[test]
     fn different_salts_produce_different_keys() {
-        let left = derive_key("same password", &test_kdf()).unwrap();
-        let right = derive_key("same password", &test_kdf()).unwrap();
+        let left = derive_key("same password", &test_kdf(), None).unwrap();
+        let right = derive_key("same password", &test_kdf(), None).unwrap();
         assert_ne!(&left[..], &right[..]);
     }
 
     #[test]
+    fn keyfile_changes_the_derived_key() {
+        let kdf = test_kdf();
+        let digest = vec![7u8; KEYFILE_BYTES];
+        let plain = derive_key("same password", &kdf, None).unwrap();
+        let with_file = derive_key("same password", &kdf, Some(&digest)).unwrap();
+        let repeated = derive_key("same password", &kdf, Some(&digest)).unwrap();
+        assert_ne!(&plain[..], &with_file[..]);
+        assert_eq!(&with_file[..], &repeated[..]);
+    }
+
+    #[test]
+    fn keyfile_digest_is_streamed_and_deterministic() {
+        let path = std::env::temp_dir().join(format!(
+            "voidvault-keyfile-test-{}.bin",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, vec![42u8; 64 * 1024]).unwrap();
+        let first = hash_keyfile(path.to_str().unwrap()).unwrap();
+        let second = hash_keyfile(path.to_str().unwrap()).unwrap();
+        assert_eq!(first.len(), KEYFILE_BYTES);
+        assert_eq!(&first[..], &second[..]);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn empty_keyfile_is_rejected() {
+        let path = std::env::temp_dir().join(format!(
+            "voidvault-empty-keyfile-{}.bin",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, []).unwrap();
+        assert!(hash_keyfile(path.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn field_encryption_roundtrips_and_binds_aad() {
-        let key = derive_key("unit-test-password", &test_kdf()).unwrap();
+        let key = derive_key("unit-test-password", &test_kdf(), None).unwrap();
         let ciphertext = encrypt_field(&key, "voidvault/test/field", "Секрет ✓").unwrap();
         assert_ne!(ciphertext, "Секрет ✓");
         assert_eq!(
@@ -257,7 +351,7 @@ mod tests {
 
     #[test]
     fn tampered_ciphertext_is_rejected() {
-        let key = derive_key("unit-test-password", &test_kdf()).unwrap();
+        let key = derive_key("unit-test-password", &test_kdf(), None).unwrap();
         let ciphertext = encrypt_field(&key, "voidvault/test/field", "important").unwrap();
         let mut bytes = ciphertext.into_bytes();
         let position = bytes.len() - 2;
@@ -268,9 +362,12 @@ mod tests {
 
     #[test]
     fn empty_field_is_encrypted_as_empty() {
-        let key = derive_key("unit-test-password", &test_kdf()).unwrap();
+        let key = derive_key("unit-test-password", &test_kdf(), None).unwrap();
         let ciphertext = encrypt_field(&key, "voidvault/test/empty", "").unwrap();
-        assert_eq!(decrypt_field(&key, "voidvault/test/empty", &ciphertext).unwrap(), "");
+        assert_eq!(
+            decrypt_field(&key, "voidvault/test/empty", &ciphertext).unwrap(),
+            ""
+        );
     }
 
     #[test]

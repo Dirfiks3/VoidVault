@@ -58,6 +58,8 @@ export interface VaultStatus {
   autoLockMinutes: number;
   itemCount: number;
   kdf: KdfParams | null;
+  keyfileRequired: boolean;
+  screenShield: boolean;
 }
 
 export interface ImportResult {

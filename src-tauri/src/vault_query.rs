@@ -108,6 +108,7 @@ pub fn apply_filter(
 mod tests {
     use super::*;
 
+    #[allow(clippy::too_many_arguments)]
     fn summary(
         id: &str,
         category: Category,

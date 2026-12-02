@@ -1,20 +1,25 @@
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { KeyfilePicker } from "../../components/KeyfilePicker";
 import { Button, Field, Icon, TextInput, selectClass, textareaClass, cx } from "../../components/ui";
 import { api, errorMessage } from "../../lib/ipc";
 import { useVaultStore } from "../../store/vaultStore";
 import type { ImportResult } from "../../types";
 
 export function BackupPanel() {
+  const status = useVaultStore((state) => state.status);
   const copy = useVaultStore((state) => state.copy);
   const notify = useVaultStore((state) => state.notify);
   const refresh = useVaultStore((state) => state.refresh);
+  const sessionKeyfilePath = useVaultStore((state) => state.keyfilePath);
 
   const [exported, setExported] = useState("");
   const [incoming, setIncoming] = useState("");
   const [mode, setMode] = useState<"merge" | "replace">("merge");
   const [backupPassword, setBackupPassword] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [authKeyfilePath, setAuthKeyfilePath] = useState(sessionKeyfilePath);
+  const [importKeyfilePath, setImportKeyfilePath] = useState(sessionKeyfilePath);
   const [authorizedUntil, setAuthorizedUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
@@ -25,13 +30,21 @@ export function BackupPanel() {
     return () => window.clearInterval(timer);
   }, [authorizedUntil]);
 
+  useEffect(() => {
+    setAuthKeyfilePath(sessionKeyfilePath);
+    setImportKeyfilePath(sessionKeyfilePath);
+  }, [sessionKeyfilePath]);
+
   const authorized = authorizedUntil > now;
   const secondsLeft = Math.max(0, Math.ceil((authorizedUntil - now) / 1000));
 
   async function authorize() {
     setBusy(true);
     try {
-      const seconds = await api.authorizeBackup(authPassword);
+      const seconds = await api.authorizeBackup(
+        authPassword,
+        status?.keyfileRequired ? authKeyfilePath || undefined : undefined,
+      );
       setAuthorizedUntil(Date.now() + seconds * 1000);
       setNow(Date.now());
       setAuthPassword("");
@@ -82,7 +95,9 @@ export function BackupPanel() {
   async function importText() {
     setBusy(true);
     try {
-      showResult(await api.importBackup(incoming, mode, backupPassword));
+      showResult(
+        await api.importBackup(incoming, mode, backupPassword, importKeyfilePath || undefined),
+      );
       setIncoming("");
     } catch (error) {
       notify(errorMessage(error), "error");
@@ -100,7 +115,9 @@ export function BackupPanel() {
         filters: [{ name: "VoidVault backup", extensions: ["vault", "txt"] }],
       });
       if (!path) return;
-      showResult(await api.importBackupFile(path, mode, backupPassword));
+      showResult(
+        await api.importBackupFile(path, mode, backupPassword, importKeyfilePath || undefined),
+      );
     } catch (error) {
       notify(errorMessage(error), "error");
     } finally {
@@ -144,6 +161,16 @@ export function BackupPanel() {
             Подтвердить
           </Button>
         </div>
+        {status?.keyfileRequired && (
+          <div className="mt-4">
+            <KeyfilePicker
+              value={authKeyfilePath}
+              onChange={setAuthKeyfilePath}
+              badge="обязателен"
+              hint="Тот же файл, которым открыто хранилище."
+            />
+          </div>
+        )}
         {authorized && (
           <p className="mono mt-4 text-xs text-[var(--void-text-secondary)]">
             Разрешено ещё {secondsLeft}с
@@ -210,6 +237,17 @@ export function BackupPanel() {
               />
             </Field>
           </div>
+
+          {backupPassword.trim() && (
+            <div className="mt-4">
+              <KeyfilePicker
+                value={importKeyfilePath}
+                onChange={setImportKeyfilePath}
+                label="Файл ключа бэкапа"
+                hint="Укажите файл, если бэкап создан в хранилище с ключевым файлом. Для обычного бэкапа оставьте пустым."
+              />
+            </div>
+          )}
 
           <textarea
             value={incoming}

@@ -24,16 +24,18 @@ interface VaultStore {
   toast: Toast | null;
   busy: boolean;
   clipboardLeft: number;
+  keyfilePath: string;
 
   init: () => Promise<void>;
   refresh: (silent?: boolean) => Promise<void>;
   setQuery: (query: string) => void;
   setCategory: (category: Category | "all") => void;
   setView: (view: View) => void;
-  createVault: (masterPassword: string) => Promise<void>;
-  unlock: (masterPassword: string) => Promise<void>;
+  createVault: (masterPassword: string, keyfilePath?: string) => Promise<void>;
+  unlock: (masterPassword: string, keyfilePath?: string) => Promise<void>;
   lock: () => Promise<void>;
   setAutoLock: (minutes: number) => Promise<void>;
+  setScreenShield: (enabled: boolean) => Promise<void>;
   openNew: () => void;
   openItem: (id: string) => Promise<void>;
   closeEditor: () => void;
@@ -60,6 +62,7 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
   toast: null,
   busy: false,
   clipboardLeft: 0,
+  keyfilePath: "",
 
   notify: (text, tone = "ok") => {
     if (toastTimer) window.clearTimeout(toastTimer);
@@ -103,10 +106,10 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
   setCategory: (category) => set({ category }),
   setView: (view) => set({ view }),
 
-  createVault: async (masterPassword) => {
+  createVault: async (masterPassword, keyfilePath) => {
     try {
-      const status = await api.createVault(masterPassword);
-      set({ status });
+      const status = await api.createVault(masterPassword, keyfilePath);
+      set({ status, keyfilePath: keyfilePath || "" });
       await get().refresh(true);
       get().notify("Хранилище создано");
     } catch (error) {
@@ -115,10 +118,10 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
     }
   },
 
-  unlock: async (masterPassword) => {
+  unlock: async (masterPassword, keyfilePath) => {
     try {
-      const status = await api.unlockVault(masterPassword);
-      set({ status });
+      const status = await api.unlockVault(masterPassword, keyfilePath);
+      set({ status, keyfilePath: keyfilePath || "" });
       await get().refresh(true);
       get().notify("Хранилище разблокировано");
     } catch (error) {
@@ -130,7 +133,7 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
   lock: async () => {
     try {
       const status = await api.lockVault();
-      set({ status, items: [], editor: { open: false, item: null } });
+      set({ status, items: [], editor: { open: false, item: null }, keyfilePath: "" });
       if (clipboardTimer) window.clearInterval(clipboardTimer);
       set({ clipboardLeft: 0 });
     } catch (error) {
@@ -143,6 +146,16 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
       const status = await api.setAutoLock(minutes);
       set({ status });
       get().notify(`Автоблокировка: ${minutes} мин`);
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+    }
+  },
+
+  setScreenShield: async (enabled) => {
+    try {
+      const status = await api.setScreenShield(enabled);
+      set({ status });
+      get().notify(enabled ? "Защита от захвата включена" : "Защита от захвата выключена");
     } catch (error) {
       get().notify(errorMessage(error), "error");
     }

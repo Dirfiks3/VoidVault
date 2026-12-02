@@ -16,16 +16,25 @@ import type {
 export const api = {
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
 
-  createVault: (masterPassword: string) =>
-    invoke<VaultStatus>("create_vault", { masterPassword }),
+  createVault: (masterPassword: string, keyfilePath?: string) =>
+    invoke<VaultStatus>("create_vault", {
+      masterPassword,
+      keyfilePath: keyfilePath || null,
+    }),
 
-  unlockVault: (masterPassword: string) =>
-    invoke<VaultStatus>("unlock_vault", { masterPassword }),
+  unlockVault: (masterPassword: string, keyfilePath?: string) =>
+    invoke<VaultStatus>("unlock_vault", {
+      masterPassword,
+      keyfilePath: keyfilePath || null,
+    }),
 
   lockVault: () => invoke<VaultStatus>("lock_vault"),
 
   setAutoLock: (minutes: number) =>
     invoke<VaultStatus>("set_auto_lock", { minutes }),
+
+  setScreenShield: (enabled: boolean) =>
+    invoke<VaultStatus>("set_screen_shield", { enabled }),
 
   touchVault: () => invoke<void>("touch_vault"),
 
@@ -63,8 +72,11 @@ export const api = {
 
   clearClipboard: () => invoke<void>("clear_clipboard"),
 
-  authorizeBackup: (masterPassword: string) =>
-    invoke<number>("authorize_backup", { masterPassword }),
+  authorizeBackup: (masterPassword: string, keyfilePath?: string) =>
+    invoke<number>("authorize_backup", {
+      masterPassword,
+      keyfilePath: keyfilePath || null,
+    }),
 
   exportBackup: () => invoke<string>("export_backup"),
 
@@ -72,11 +84,13 @@ export const api = {
     backupText: string,
     mode: "merge" | "replace",
     backupPassword?: string,
+    keyfilePath?: string,
   ) =>
     invoke<ImportResult>("import_backup", {
       backupText,
       mode,
       backupPassword: backupPassword || null,
+      keyfilePath: keyfilePath || null,
     }),
 
   exportBackupFile: (path: string) =>
@@ -86,11 +100,13 @@ export const api = {
     path: string,
     mode: "merge" | "replace",
     backupPassword?: string,
+    keyfilePath?: string,
   ) =>
     invoke<ImportResult>("import_backup_file", {
       path,
       mode,
       backupPassword: backupPassword || null,
+      keyfilePath: keyfilePath || null,
     }),
 
   otpauthUri: (id: string) => invoke<string>("otpauth_uri", { id }),

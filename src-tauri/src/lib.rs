@@ -6,6 +6,7 @@ mod db;
 mod error;
 mod generator;
 mod models;
+mod screen_shield;
 mod security;
 mod state;
 mod totp;
@@ -18,7 +19,13 @@ use tauri::Manager;
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = app.path().app_data_dir()?;
     let connection = db::open(&data_dir.join("voidvault.sqlite3"))?;
-    app.manage(VaultState::new(connection)?);
+    let state = VaultState::new(connection)?;
+    let screen_shield = state.screen_shield_enabled();
+    app.manage(state);
+
+    // Окно уже создано к моменту setup; защита применяется до первого кадра
+    // с секретами. На не-Windows платформах функция ничего не делает.
+    screen_shield::apply(app.handle(), screen_shield);
 
     // Ключ обнуляется в Rust даже если frontend перестал отвечать.
     autolock::spawn_watcher(app.handle().clone(), Duration::from_secs(1));
@@ -38,6 +45,7 @@ pub fn run() {
             commands::unlock_vault,
             commands::lock_vault,
             commands::set_auto_lock,
+            commands::set_screen_shield,
             commands::touch_vault,
             commands::list_items,
             commands::get_item,

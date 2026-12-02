@@ -1,15 +1,16 @@
 use crate::{
     backup, crypto, db,
     error::{err, AppError, AppResult},
-    generator, security,
-    totp,
-    vault_query::{self, SortMode},
+    generator,
     models::{
         Category, ClipboardStatus, GeneratedSecret, ImportMode, ImportResult, ItemFields,
         ItemInput, ItemSummary, KdfParams, PassphraseOptions, PasswordOptions, VaultItem,
         VaultStatus,
     },
+    screen_shield, security,
     state::VaultState,
+    totp,
+    vault_query::{self, SortMode},
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::Utc;
@@ -31,6 +32,8 @@ pub fn vault_status(state: State<'_, VaultState>) -> AppResult<VaultStatus> {
         auto_lock_minutes: state.auto_lock_minutes(),
         item_count,
         kdf: state.kdf(),
+        keyfile_required: state.requires_keyfile(),
+        screen_shield: state.screen_shield_enabled(),
     })
 }
 
@@ -38,17 +41,21 @@ pub fn vault_status(state: State<'_, VaultState>) -> AppResult<VaultStatus> {
 pub fn create_vault(
     state: State<'_, VaultState>,
     master_password: String,
+    keyfile_path: Option<String>,
 ) -> AppResult<VaultStatus> {
     if master_password.len() < 8 {
-        return Err(AppError::new("Мастер-пароль должен содержать минимум 8 символов"));
+        return Err(AppError::new(
+            "Мастер-пароль должен содержать минимум 8 символов",
+        ));
     }
     if state.has_kdf() {
         return Err(AppError::new("Хранилище уже существует"));
     }
 
     let kdf = KdfParams::defaults(crypto::random_salt());
-    let key = crypto::derive_key(&master_password, &kdf)?;
+    let key = crypto::derive_key_with_path(&master_password, &kdf, keyfile_path.as_deref())?;
     let verifier = crypto::encrypt_field(&key, crypto::AAD_VERIFIER, crypto::VERIFIER_PLAINTEXT)?;
+    let keyfile_required = keyfile_path.is_some();
 
     {
         let conn = state.conn.lock().unwrap();
@@ -57,9 +64,16 @@ pub fn create_vault(
         db::set_meta(&tx, "kdf", &serde_json::to_string(&kdf).map_err(err)?)?;
         db::set_meta(&tx, "verifier", &verifier)?;
         db::set_meta(&tx, "autoLockMinutes", "5")?;
+        db::set_meta(
+            &tx,
+            "keyfileRequired",
+            if keyfile_required { "1" } else { "0" },
+        )?;
+        db::set_meta(&tx, "screenShield", "1")?;
         tx.commit().map_err(err)?;
     }
 
+    state.set_keyfile_required(keyfile_required);
     state.unlock(key, kdf);
     vault_status(state)
 }
@@ -68,10 +82,15 @@ pub fn create_vault(
 pub fn unlock_vault(
     state: State<'_, VaultState>,
     master_password: String,
+    keyfile_path: Option<String>,
 ) -> AppResult<VaultStatus> {
     state.unlock_limiter().ensure_allowed()?;
 
-    let key = match security::derive_and_verify_master_key(&state, &master_password) {
+    let key = match security::derive_and_verify_master_key(
+        &state,
+        &master_password,
+        keyfile_path.as_deref(),
+    ) {
         Ok(key) => key,
         Err(error) => {
             state.unlock_limiter().record_failure();
@@ -96,11 +115,20 @@ pub fn lock_vault(app: AppHandle, state: State<'_, VaultState>) -> AppResult<Vau
 }
 
 #[tauri::command]
-pub fn set_auto_lock(
-    state: State<'_, VaultState>,
-    minutes: u64,
-) -> AppResult<VaultStatus> {
+pub fn set_auto_lock(state: State<'_, VaultState>, minutes: u64) -> AppResult<VaultStatus> {
     state.set_auto_lock_minutes(minutes)?;
+    vault_status(state)
+}
+
+#[tauri::command]
+pub fn set_screen_shield(
+    app: AppHandle,
+    state: State<'_, VaultState>,
+    enabled: bool,
+) -> AppResult<VaultStatus> {
+    state.ensure_unlocked()?;
+    state.set_screen_shield(enabled)?;
+    screen_shield::apply(&app, enabled);
     vault_status(state)
 }
 
@@ -119,17 +147,23 @@ fn decrypt_tags(key: &crypto::MasterKey, item_id: &str, blob: &str) -> AppResult
     serde_json::from_str(&json).map_err(err)
 }
 
-fn stored_to_summary(
-    key: &crypto::MasterKey,
-    stored: &db::StoredItem,
-) -> AppResult<ItemSummary> {
+fn stored_to_summary(key: &crypto::MasterKey, stored: &db::StoredItem) -> AppResult<ItemSummary> {
     let title = crypto::decrypt_field(key, &crypto::field_aad(&stored.id, "title"), &stored.title)?;
-    let service =
-        crypto::decrypt_field(key, &crypto::field_aad(&stored.id, "service"), &stored.service)?;
-    let username =
-        crypto::decrypt_field(key, &crypto::field_aad(&stored.id, "username"), &stored.username)?;
-    let password =
-        crypto::decrypt_field(key, &crypto::field_aad(&stored.id, "password"), &stored.password)?;
+    let service = crypto::decrypt_field(
+        key,
+        &crypto::field_aad(&stored.id, "service"),
+        &stored.service,
+    )?;
+    let username = crypto::decrypt_field(
+        key,
+        &crypto::field_aad(&stored.id, "username"),
+        &stored.username,
+    )?;
+    let password = crypto::decrypt_field(
+        key,
+        &crypto::field_aad(&stored.id, "password"),
+        &stored.password,
+    )?;
     let totp_secret = crypto::decrypt_field(
         key,
         &crypto::field_aad(&stored.id, "totpSecret"),
@@ -189,17 +223,20 @@ pub fn list_items(
 pub fn get_item(state: State<'_, VaultState>, id: String) -> AppResult<VaultItem> {
     let key = state.ensure_unlocked()?;
     let conn = state.conn.lock().unwrap();
-    let stored = db::query_item(&conn, &id)?
-        .ok_or_else(|| AppError::new("Запись не найдена"))?;
+    let stored = db::query_item(&conn, &id)?.ok_or_else(|| AppError::new("Запись не найдена"))?;
     drop(conn);
 
     let title = crypto::decrypt_field(&key, &crypto::field_aad(&id, "title"), &stored.title)?;
     let service = crypto::decrypt_field(&key, &crypto::field_aad(&id, "service"), &stored.service)?;
     let username =
         crypto::decrypt_field(&key, &crypto::field_aad(&id, "username"), &stored.username)?;
-    let password = crypto::decrypt_field(&key, &crypto::field_aad(&id, "password"), &stored.password)?;
-    let totp_secret =
-        crypto::decrypt_field(&key, &crypto::field_aad(&id, "totpSecret"), &stored.totp_secret)?;
+    let password =
+        crypto::decrypt_field(&key, &crypto::field_aad(&id, "password"), &stored.password)?;
+    let totp_secret = crypto::decrypt_field(
+        &key,
+        &crypto::field_aad(&id, "totpSecret"),
+        &stored.totp_secret,
+    )?;
     let note = crypto::decrypt_field(&key, &crypto::field_aad(&id, "note"), &stored.note)?;
     let tags = decrypt_tags(&key, &id, &stored.tags)?;
 
@@ -222,12 +259,12 @@ pub fn get_item(state: State<'_, VaultState>, id: String) -> AppResult<VaultItem
 }
 
 #[tauri::command]
-pub fn save_item(
-    state: State<'_, VaultState>,
-    payload: ItemInput,
-) -> AppResult<String> {
+pub fn save_item(state: State<'_, VaultState>, payload: ItemInput) -> AppResult<String> {
     let key = state.ensure_unlocked()?;
-    let id = payload.id.filter(|value| !value.is_empty()).unwrap_or_else(|| Uuid::new_v4().to_string());
+    let id = payload
+        .id
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
     let now = Utc::now().to_rfc3339();
     let conn = state.conn.lock().unwrap();
     let previous = db::query_item(&conn, &id)?;
@@ -237,9 +274,8 @@ pub fn save_item(
         .unwrap_or_else(|| now.clone());
     drop(conn);
 
-    let encrypt = |name: &str, value: &str| {
-        crypto::encrypt_field(&key, &crypto::field_aad(&id, name), value)
-    };
+    let encrypt =
+        |name: &str, value: &str| crypto::encrypt_field(&key, &crypto::field_aad(&id, name), value);
     let tags_json = serde_json::to_string(&payload.fields.tags).map_err(err)?;
     let stored = db::StoredItem {
         id: id.clone(),
@@ -277,8 +313,8 @@ pub fn delete_item(state: State<'_, VaultState>, id: String) -> AppResult<()> {
 pub fn toggle_favorite(state: State<'_, VaultState>, id: String) -> AppResult<()> {
     state.ensure_unlocked()?;
     let conn = state.conn.lock().unwrap();
-    let mut stored = db::query_item(&conn, &id)?
-        .ok_or_else(|| AppError::new("Запись не найдена"))?;
+    let mut stored =
+        db::query_item(&conn, &id)?.ok_or_else(|| AppError::new("Запись не найдена"))?;
     stored.favorite = !stored.favorite;
     stored.updated_at = Utc::now().to_rfc3339();
     db::save_item(&conn, &stored)?;
@@ -356,11 +392,14 @@ pub fn clear_clipboard(app: AppHandle, state: State<'_, VaultState>) -> AppResul
 pub fn authorize_backup(
     state: State<'_, VaultState>,
     master_password: String,
+    keyfile_path: Option<String>,
 ) -> AppResult<u64> {
     const WINDOW_SECONDS: u64 = 120;
 
     state.backup_limiter().ensure_allowed()?;
-    if let Err(error) = security::verify_master_password(&state, &master_password) {
+    if let Err(error) =
+        security::verify_master_password(&state, &master_password, keyfile_path.as_deref())
+    {
         state.backup_limiter().record_failure();
         return Err(error);
     }
@@ -381,16 +420,20 @@ pub fn import_backup(
     backup_text: String,
     mode: ImportMode,
     backup_password: Option<String>,
+    keyfile_path: Option<String>,
 ) -> AppResult<ImportResult> {
     state.ensure_backup_authorized()?;
-    backup::import_vault(&state, &backup_text, mode, backup_password)
+    backup::import_vault(
+        &state,
+        &backup_text,
+        mode,
+        backup_password,
+        keyfile_path.as_deref(),
+    )
 }
 
 #[tauri::command]
-pub fn export_backup_file(
-    state: State<'_, VaultState>,
-    path: String,
-) -> AppResult<()> {
+pub fn export_backup_file(state: State<'_, VaultState>, path: String) -> AppResult<()> {
     state.ensure_backup_authorized()?;
     backup::export_to_file(&state, &path)
 }
@@ -401,17 +444,23 @@ pub fn import_backup_file(
     path: String,
     mode: ImportMode,
     backup_password: Option<String>,
+    keyfile_path: Option<String>,
 ) -> AppResult<ImportResult> {
     state.ensure_backup_authorized()?;
-    backup::import_from_file(&state, &path, mode, backup_password)
+    backup::import_from_file(
+        &state,
+        &path,
+        mode,
+        backup_password,
+        keyfile_path.as_deref(),
+    )
 }
 
 #[tauri::command]
 pub fn otpauth_uri(state: State<'_, VaultState>, id: String) -> AppResult<String> {
     let key = state.ensure_unlocked()?;
     let conn = state.conn.lock().unwrap();
-    let stored = db::query_item(&conn, &id)?
-        .ok_or_else(|| AppError::new("Запись не найдена"))?;
+    let stored = db::query_item(&conn, &id)?.ok_or_else(|| AppError::new("Запись не найдена"))?;
     drop(conn);
     let secret = crypto::decrypt_field(
         &key,

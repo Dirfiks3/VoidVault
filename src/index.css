@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+@layer base {
+  /* Иконки без явного размера не должны растягивать flex-контейнеры. */
+  svg:not([class*="w-"]):not([class*="h-"]):not([class*="size-"]) {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+}
+
 :root {
   color-scheme: dark;
 

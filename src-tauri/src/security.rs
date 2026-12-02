@@ -1,5 +1,7 @@
 use crate::{
-    crypto::{decrypt_bytes, derive_key, MasterKey, AAD_VERIFIER, VERIFIER_PLAINTEXT},
+    crypto::{
+        decrypt_bytes, derive_key, hash_keyfile, MasterKey, AAD_VERIFIER, VERIFIER_PLAINTEXT,
+    },
     db,
     error::{AppError, AppResult},
     state::VaultState,
@@ -166,11 +168,20 @@ pub fn should_clear_clipboard(
 /// Возвращает тот же самый ключ, который затем можно положить в состояние —
 /// Argon2id выполняется один раз. Расшифрованный верификатор живёт в Zeroizing
 /// и никогда не уходит в frontend.
-pub fn derive_and_verify_master_key(state: &VaultState, password: &str) -> AppResult<MasterKey> {
+pub fn derive_and_verify_master_key(
+    state: &VaultState,
+    password: &str,
+    keyfile_path: Option<&str>,
+) -> AppResult<MasterKey> {
     let kdf = state
         .kdf()
         .ok_or_else(|| AppError::new("Хранилище не создано"))?;
-    let key = derive_key(password, &kdf)?;
+    let keyfile = keyfile_material(state.requires_keyfile(), keyfile_path)?;
+    let key = derive_key(
+        password,
+        &kdf,
+        keyfile.as_ref().map(|digest| digest.as_slice()),
+    )?;
     let verifier = {
         let conn = state.conn.lock().unwrap();
         db::get_meta(&conn, "verifier")?
@@ -186,9 +197,25 @@ pub fn derive_and_verify_master_key(state: &VaultState, password: &str) -> AppRe
     Ok(key)
 }
 
-pub fn verify_master_password(state: &VaultState, password: &str) -> AppResult<()> {
-    drop(derive_and_verify_master_key(state, password)?);
+pub fn verify_master_password(
+    state: &VaultState,
+    password: &str,
+    keyfile_path: Option<&str>,
+) -> AppResult<()> {
+    drop(derive_and_verify_master_key(state, password, keyfile_path)?);
     Ok(())
+}
+
+/// Хранилище само сообщает, нужен ли ему файл ключа: подменить это решение
+/// из frontend нельзя. Лишний файл для обычного хранилища тоже отклоняется,
+/// чтобы пользователь не думал, что добавил защиту, которой нет.
+fn keyfile_material(required: bool, path: Option<&str>) -> AppResult<Option<Zeroizing<Vec<u8>>>> {
+    match (required, path) {
+        (true, None) => Err(AppError::new("Требуется файл ключа")),
+        (true, Some(path)) => Ok(Some(hash_keyfile(path)?)),
+        (false, Some(_)) => Err(AppError::new("Это хранилище не использует файл ключа")),
+        (false, None) => Ok(None),
+    }
 }
 
 #[derive(Debug)]
@@ -219,10 +246,7 @@ impl AttemptLimiter {
 
     fn lock(state: &mut AttemptState, base: Duration, max: Duration) {
         let shift = state.failures.saturating_sub(1).min(8);
-        let delay = base
-            .checked_mul(1u32 << shift)
-            .unwrap_or(max)
-            .min(max);
+        let delay = base.checked_mul(1u32 << shift).unwrap_or(max).min(max);
         state.locked_until = Some(Instant::now() + delay);
     }
 
@@ -287,8 +311,14 @@ mod tests {
         let sequenced = assess_password("abcdefghijkl");
         assert!(clean.entropy_bits > repeated.entropy_bits);
         assert!(clean.entropy_bits > sequenced.entropy_bits);
-        assert!(repeated.suggestions.iter().any(|item| item.contains("повтор")));
-        assert!(sequenced.suggestions.iter().any(|item| item.contains("последователь")));
+        assert!(repeated
+            .suggestions
+            .iter()
+            .any(|item| item.contains("повтор")));
+        assert!(sequenced
+            .suggestions
+            .iter()
+            .any(|item| item.contains("последователь")));
     }
 
     #[test]
@@ -334,5 +364,21 @@ mod tests {
         limiter.reset();
         assert!(limiter.ensure_allowed().is_ok());
         assert_eq!(limiter.failures(), 0);
+    }
+
+    #[test]
+    fn keyfile_material_matches_vault_policy() {
+        assert!(keyfile_material(false, None).unwrap().is_none());
+        assert!(keyfile_material(true, None).is_err());
+        assert!(keyfile_material(false, Some("unused.bin")).is_err());
+
+        let path = std::env::temp_dir().join(format!(
+            "voidvault-keyfile-policy-{}.bin",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, b"keyfile contents").unwrap();
+        let digest = keyfile_material(true, path.to_str()).unwrap().unwrap();
+        assert_eq!(digest.len(), crate::crypto::KEYFILE_BYTES);
+        let _ = std::fs::remove_file(path);
     }
 }

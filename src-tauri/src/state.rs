@@ -3,12 +3,13 @@ use crate::{
     db,
     error::{AppError, AppResult},
     models::KdfParams,
+    screen_shield,
     security::AttemptLimiter,
 };
 use rusqlite::Connection;
 use std::{
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Mutex, RwLock,
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -24,6 +25,8 @@ pub struct VaultState {
     auto_lock_ms: AtomicU64,
     backup_authorized_until: AtomicU64,
     pub clipboard_token: AtomicU64,
+    keyfile_required: AtomicBool,
+    screen_shield: AtomicBool,
     unlock_limiter: AttemptLimiter,
     backup_limiter: AttemptLimiter,
 }
@@ -51,6 +54,8 @@ impl VaultState {
         let kdf = db::get_meta(&conn, "kdf")?
             .and_then(|value| serde_json::from_str::<KdfParams>(&value).ok())
             .filter(|kdf| kdf.validate().is_ok());
+        let keyfile_required = db::get_meta(&conn, "keyfileRequired")?.as_deref() == Some("1");
+        let screen_shield = screen_shield::load_enabled(&conn)?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -60,9 +65,32 @@ impl VaultState {
             auto_lock_ms: AtomicU64::new(auto_lock_minutes * 60 * 1000),
             backup_authorized_until: AtomicU64::new(0),
             clipboard_token: AtomicU64::new(0),
+            keyfile_required: AtomicBool::new(keyfile_required),
+            screen_shield: AtomicBool::new(screen_shield),
             unlock_limiter: AttemptLimiter::default(),
             backup_limiter: AttemptLimiter::default(),
         })
+    }
+
+    pub fn requires_keyfile(&self) -> bool {
+        self.keyfile_required.load(Ordering::SeqCst)
+    }
+
+    pub fn set_keyfile_required(&self, required: bool) {
+        self.keyfile_required.store(required, Ordering::SeqCst);
+    }
+
+    pub fn screen_shield_enabled(&self) -> bool {
+        self.screen_shield.load(Ordering::SeqCst)
+    }
+
+    pub fn set_screen_shield(&self, enabled: bool) -> AppResult<()> {
+        let conn = self.conn.lock().unwrap();
+        screen_shield::persist(&conn, enabled)?;
+        drop(conn);
+        self.screen_shield.store(enabled, Ordering::SeqCst);
+        self.touch();
+        Ok(())
     }
 
     pub fn kdf(&self) -> Option<KdfParams> {
@@ -193,10 +221,8 @@ mod tests {
     use uuid::Uuid;
 
     fn state() -> (VaultState, std::path::PathBuf) {
-        let path = std::env::temp_dir().join(format!(
-            "voidvault-state-test-{}.sqlite3",
-            Uuid::new_v4()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("voidvault-state-test-{}.sqlite3", Uuid::new_v4()));
         let conn = db::open(&path).unwrap();
         let state = VaultState::new(conn).unwrap();
         state.unlock(
@@ -212,10 +238,8 @@ mod tests {
 
     #[test]
     fn unsupported_schema_version_is_rejected() {
-        let path = std::env::temp_dir().join(format!(
-            "voidvault-schema-test-{}.sqlite3",
-            Uuid::new_v4()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("voidvault-schema-test-{}.sqlite3", Uuid::new_v4()));
         let conn = db::open(&path).unwrap();
         db::set_meta(&conn, "schemaVersion", "999").unwrap();
         drop(conn);
@@ -227,10 +251,8 @@ mod tests {
 
     #[test]
     fn tampered_kdf_is_not_loaded_from_database() {
-        let path = std::env::temp_dir().join(format!(
-            "voidvault-kdf-test-{}.sqlite3",
-            Uuid::new_v4()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("voidvault-kdf-test-{}.sqlite3", Uuid::new_v4()));
         let conn = db::open(&path).unwrap();
         let mut kdf = KdfParams::defaults(random_salt());
         kdf.memory_kib = u32::MAX;
@@ -240,6 +262,45 @@ mod tests {
         let conn = Connection::open(&path).unwrap();
         let state = VaultState::new(conn).unwrap();
         assert!(state.kdf().is_none());
+        cleanup(path);
+    }
+
+    #[test]
+    fn keyfile_requirement_is_loaded_and_updated() {
+        let path = std::env::temp_dir().join(format!(
+            "voidvault-keyfile-state-test-{}.sqlite3",
+            Uuid::new_v4()
+        ));
+        let conn = db::open(&path).unwrap();
+        db::set_meta(&conn, "keyfileRequired", "1").unwrap();
+        drop(conn);
+
+        let conn = Connection::open(&path).unwrap();
+        let state = VaultState::new(conn).unwrap();
+        assert!(state.requires_keyfile());
+        state.set_keyfile_required(false);
+        assert!(!state.requires_keyfile());
+        cleanup(path);
+    }
+
+    #[test]
+    fn screen_shield_setting_persists_in_database() {
+        let path = std::env::temp_dir().join(format!(
+            "voidvault-shield-state-test-{}.sqlite3",
+            Uuid::new_v4()
+        ));
+        {
+            let conn = db::open(&path).unwrap();
+            let state = VaultState::new(conn).unwrap();
+            assert!(state.screen_shield_enabled());
+            state.set_screen_shield(false).unwrap();
+            assert!(!state.screen_shield_enabled());
+        }
+
+        let conn = Connection::open(&path).unwrap();
+        let state = VaultState::new(conn).unwrap();
+        assert!(!state.screen_shield_enabled());
+        drop(state);
         cleanup(path);
     }
 

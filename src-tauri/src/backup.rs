@@ -1,7 +1,7 @@
 use crate::{
     crypto::{
-        decrypt_bytes, decrypt_field, derive_key, encrypt_bytes, encrypt_field, unwrap_base64,
-        wrap_base64, AAD_BACKUP, AAD_VERIFIER, BACKUP_HEADER, VERIFIER_PLAINTEXT,
+        decrypt_bytes, decrypt_field, derive_key_with_path, encrypt_bytes, encrypt_field,
+        unwrap_base64, wrap_base64, AAD_BACKUP, AAD_VERIFIER, BACKUP_HEADER, VERIFIER_PLAINTEXT,
     },
     db::{self, StoredItem},
     error::{err, AppError, AppResult},
@@ -40,7 +40,9 @@ struct BackupPayload {
 
 pub fn export_vault(state: &VaultState) -> AppResult<String> {
     let key = state.ensure_unlocked()?;
-    let kdf = state.kdf().ok_or_else(|| AppError::new("Параметры KDF не найдены"))?;
+    let kdf = state
+        .kdf()
+        .ok_or_else(|| AppError::new("Параметры KDF не найдены"))?;
     let conn = state.conn.lock().unwrap();
     let verifier = db::get_meta(&conn, "verifier")?
         .ok_or_else(|| AppError::new("Отсутствует верификатор хранилища"))?;
@@ -68,11 +70,7 @@ pub fn export_vault(state: &VaultState) -> AppResult<String> {
     let envelope_json = serde_json::to_vec(&envelope).map_err(err)?;
     let encoded = STANDARD.encode(envelope_json);
 
-    Ok(format!(
-        "{}\n{}",
-        BACKUP_HEADER,
-        wrap_base64(&encoded, 76)
-    ))
+    Ok(format!("{}\n{}", BACKUP_HEADER, wrap_base64(&encoded, 76)))
 }
 
 pub fn import_vault(
@@ -80,6 +78,7 @@ pub fn import_vault(
     text: &str,
     mode: ImportMode,
     backup_password: Option<String>,
+    keyfile_path: Option<&str>,
 ) -> AppResult<ImportResult> {
     if text.len() > MAX_BACKUP_BYTES {
         return Err(AppError::new("Бэкап слишком большой"));
@@ -101,7 +100,7 @@ pub fn import_vault(
     }
 
     let backup_key = if let Some(password) = backup_password.filter(|value| !value.is_empty()) {
-        derive_key(&password, &envelope.kdf)?
+        derive_key_with_path(&password, &envelope.kdf, keyfile_path)?
     } else {
         state.ensure_unlocked()?
     };
@@ -190,19 +189,20 @@ pub fn import_from_file(
     path: &str,
     mode: ImportMode,
     backup_password: Option<String>,
+    keyfile_path: Option<&str>,
 ) -> AppResult<ImportResult> {
     if std::fs::metadata(path).map_err(err)?.len() as usize > MAX_BACKUP_BYTES {
         return Err(AppError::new("Бэкап слишком большой"));
     }
     let contents = std::fs::read_to_string(path).map_err(err)?;
-    import_vault(state, &contents, mode, backup_password)
+    import_vault(state, &contents, mode, backup_password, keyfile_path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        crypto::{field_aad, random_salt, MasterKey},
+        crypto::{derive_key, field_aad, random_salt, MasterKey},
         models::{ImportMode, KdfParams},
     };
     use uuid::Uuid;
@@ -215,10 +215,8 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
-        let path = std::env::temp_dir().join(format!(
-            "voidvault-backup-test-{}.sqlite3",
-            Uuid::new_v4()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("voidvault-backup-test-{}.sqlite3", Uuid::new_v4()));
         let conn = db::open(&path).unwrap();
         let password = Uuid::new_v4().to_string();
         let kdf = KdfParams {
@@ -229,7 +227,7 @@ mod tests {
             hash_len: 32,
             salt: random_salt(),
         };
-        let key = derive_key(&password, &kdf).unwrap();
+        let key = derive_key(&password, &kdf, None).unwrap();
         let verifier = encrypt_field(&key, AAD_VERIFIER, VERIFIER_PLAINTEXT).unwrap();
         db::set_meta(&conn, "kdf", &serde_json::to_string(&kdf).unwrap()).unwrap();
         db::set_meta(&conn, "verifier", &verifier).unwrap();
@@ -272,12 +270,7 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|item| {
-                decrypt_field(
-                    &fixture.key,
-                    &field_aad(&item.id, "title"),
-                    &item.title,
-                )
-                .unwrap()
+                decrypt_field(&fixture.key, &field_aad(&item.id, "title"), &item.title).unwrap()
             })
             .collect()
     }
@@ -310,6 +303,7 @@ mod tests {
             &backup,
             ImportMode::Merge,
             Some(source.password.clone()),
+            None,
         )
         .unwrap();
         assert_eq!(result.imported, 1);
@@ -329,18 +323,79 @@ mod tests {
     }
 
     #[test]
+    fn keyfile_backup_needs_matching_keyfile() {
+        let keyfile_path =
+            std::env::temp_dir().join(format!("voidvault-backup-keyfile-{}.bin", Uuid::new_v4()));
+        std::fs::write(&keyfile_path, b"backup keyfile contents").unwrap();
+
+        let source_path = std::env::temp_dir().join(format!(
+            "voidvault-backup-keyfile-source-{}.sqlite3",
+            Uuid::new_v4()
+        ));
+        let conn = db::open(&source_path).unwrap();
+        let password = Uuid::new_v4().to_string();
+        let kdf = KdfParams {
+            algorithm: "argon2id".to_string(),
+            memory_kib: 1024,
+            iterations: 1,
+            parallelism: 1,
+            hash_len: 32,
+            salt: random_salt(),
+        };
+        let key =
+            crate::crypto::derive_key_with_path(&password, &kdf, keyfile_path.to_str()).unwrap();
+        let verifier = encrypt_field(&key, AAD_VERIFIER, VERIFIER_PLAINTEXT).unwrap();
+        db::set_meta(&conn, "kdf", &serde_json::to_string(&kdf).unwrap()).unwrap();
+        db::set_meta(&conn, "verifier", &verifier).unwrap();
+        db::set_meta(&conn, "autoLockMinutes", "5").unwrap();
+        db::set_meta(&conn, "keyfileRequired", "1").unwrap();
+        let source = Fixture {
+            state: VaultState::new(conn).unwrap(),
+            path: source_path,
+            key: key.clone(),
+            password: password.clone(),
+        };
+        source.state.unlock(key, kdf);
+        store_item(&source, "id-1", "Запись с файлом ключа");
+        let backup = export_vault(&source.state).unwrap();
+
+        let target = fixture();
+        let result = import_vault(
+            &target.state,
+            &backup,
+            ImportMode::Merge,
+            Some(password.clone()),
+            keyfile_path.to_str(),
+        )
+        .unwrap();
+        assert_eq!(result.imported, 1);
+        assert_eq!(stored_titles(&target), vec!["Запись с файлом ключа"]);
+
+        let without_keyfile = fixture();
+        assert!(import_vault(
+            &without_keyfile.state,
+            &backup,
+            ImportMode::Merge,
+            Some(password),
+            None,
+        )
+        .is_err());
+
+        cleanup(source);
+        cleanup(target);
+        cleanup(without_keyfile);
+        let _ = std::fs::remove_file(keyfile_path);
+    }
+
+    #[test]
     fn wrong_backup_password_is_rejected() {
         let source = fixture();
         let backup = export_vault(&source.state).unwrap();
         let target = fixture();
         let wrong = Uuid::new_v4().to_string();
-        assert!(import_vault(
-            &target.state,
-            &backup,
-            ImportMode::Merge,
-            Some(wrong)
-        )
-        .is_err());
+        assert!(
+            import_vault(&target.state, &backup, ImportMode::Merge, Some(wrong), None,).is_err()
+        );
         assert!(stored_titles(&target).is_empty());
         cleanup(source);
         cleanup(target);
@@ -360,6 +415,7 @@ mod tests {
             &backup,
             ImportMode::Merge,
             Some(source.password.clone()),
+            None,
         )
         .unwrap();
         assert_eq!(result.imported, 2);
@@ -384,6 +440,7 @@ mod tests {
             &backup,
             ImportMode::Replace,
             Some(source.password.clone()),
+            None,
         )
         .unwrap();
         assert_eq!(result.imported, 1);
@@ -395,11 +452,12 @@ mod tests {
     #[test]
     fn malformed_backup_is_rejected_before_decryption() {
         let fixture = fixture();
-        assert!(import_vault(&fixture.state, "", ImportMode::Merge, None).is_err());
+        assert!(import_vault(&fixture.state, "", ImportMode::Merge, None, None).is_err());
         assert!(import_vault(
             &fixture.state,
             "NOT A BACKUP\nZm9v",
             ImportMode::Merge,
+            None,
             None
         )
         .is_err());
@@ -410,7 +468,7 @@ mod tests {
     fn oversized_backup_is_rejected_before_parsing() {
         let fixture = fixture();
         let text = format!("{}\n{}", BACKUP_HEADER, "A".repeat(MAX_BACKUP_BYTES));
-        let error = import_vault(&fixture.state, &text, ImportMode::Merge, None).unwrap_err();
+        let error = import_vault(&fixture.state, &text, ImportMode::Merge, None, None).unwrap_err();
         assert!(error.to_string().contains("слишком большой"));
         cleanup(fixture);
     }
@@ -419,6 +477,6 @@ mod tests {
     fn derive_key_rejects_tampered_kdf_from_untrusted_file() {
         let mut kdf = KdfParams::defaults(random_salt());
         kdf.memory_kib = u32::MAX;
-        assert!(derive_key("any password", &kdf).is_err());
+        assert!(derive_key("any password", &kdf, None).is_err());
     }
 }

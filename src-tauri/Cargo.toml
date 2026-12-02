@@ -1,6 +1,6 @@
 [package]
 name = "voidvault"
-version = "0.3.0"
+version = "0.4.0"
 description = "VoidVault — offline password and 2FA manager"
 authors = ["VoidVault"]
 edition = "2021"
@@ -30,11 +30,12 @@ libc = "0.2"
 totp-rs = "5"
 base32 = "0.4"
 base64 = "0.22"
+sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 codegen-units = 1

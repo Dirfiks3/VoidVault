@@ -1,20 +1,15 @@
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Category {
+    #[default]
     Login,
     Card,
     Note,
     ApiKey,
     Ssh,
-}
-
-impl Default for Category {
-    fn default() -> Self {
-        Self::Login
-    }
 }
 
 impl Category {
@@ -160,6 +155,8 @@ pub struct VaultStatus {
     pub auto_lock_minutes: u64,
     pub item_count: usize,
     pub kdf: Option<KdfParams>,
+    pub keyfile_required: bool,
+    pub screen_shield: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
