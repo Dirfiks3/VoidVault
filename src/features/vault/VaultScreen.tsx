@@ -7,12 +7,14 @@ import type { Category, View } from "../../types";
 import { BackupPanel } from "../backup/BackupPanel";
 import { GeneratorPanel } from "../generator/GeneratorPanel";
 import { SettingsPanel } from "../settings/SettingsPanel";
+import { AuditPanel } from "../audit/AuditPanel";
 import { ItemCard } from "./ItemCard";
 
-const NAV: Array<{ key: View; label: string; icon: "key" | "generator" | "download" | "settings" }> = [
+const NAV: Array<{ key: View; label: string; icon: "key" | "generator" | "download" | "audit" | "settings" }> = [
   { key: "items", label: "Хранилище", icon: "key" },
   { key: "generator", label: "Генератор", icon: "generator" },
   { key: "backup", label: "Бэкапы", icon: "download" },
+  { key: "audit", label: "Аудит", icon: "audit" },
   { key: "settings", label: "Настройки", icon: "settings" },
 ];
 
@@ -64,6 +66,12 @@ export function VaultScreen() {
       } else if (key === "l") {
         event.preventDefault();
         void lock();
+      } else if (key === "x" && event.shiftKey) {
+        event.preventDefault();
+        void (async () => {
+          try { await api.clearClipboard(); } catch {}
+          await lock();
+        })();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -87,6 +95,16 @@ export function VaultScreen() {
       const item = await api.getItem(id);
       if (item.password) await copy(item.password);
       else notify("Пароль не задан", "error");
+    } catch (error) {
+      notify(errorMessage(error), "error");
+    }
+  }
+
+  async function copyUsername(id: string) {
+    try {
+      const item = await api.getItem(id);
+      if (item.username) await copy(item.username);
+      else notify("Логин не задан", "error");
     } catch (error) {
       notify(errorMessage(error), "error");
     }
@@ -246,6 +264,7 @@ export function VaultScreen() {
                       item={item}
                       onOpen={() => void openItem(item.id)}
                       onCopyPassword={() => void copyPassword(item.id)}
+                      onCopyUsername={() => void copyUsername(item.id)}
                       onCopyTotp={() => void copyTotp(item.id)}
                       onToggleFavorite={() => void toggleFavorite(item.id)}
                     />
@@ -280,6 +299,7 @@ export function VaultScreen() {
               >
                 {view === "generator" && <GeneratorPanel />}
                 {view === "backup" && <BackupPanel />}
+                {view === "audit" && <AuditPanel />}
                 {view === "settings" && <SettingsPanel />}
               </motion.div>
             </AnimatePresence>

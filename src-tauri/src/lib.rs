@@ -14,7 +14,8 @@ mod vault_query;
 
 use state::VaultState;
 use std::time::Duration;
-use tauri::Manager;
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = app.path().app_data_dir()?;
@@ -29,6 +30,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Ключ обнуляется в Rust даже если frontend перестал отвечать.
     autolock::spawn_watcher(app.handle().clone(), Duration::from_secs(1));
+
+    if let Some(window) = app.get_webview_window("main") {
+        let handle = app.handle().clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                if let Some(state) = handle.try_state::<VaultState>() {
+                    state.lock();
+                }
+                let _ = handle.clipboard().clear();
+            }
+        });
+    }
 
     Ok(())
 }
@@ -45,6 +58,7 @@ pub fn run() {
             commands::unlock_vault,
             commands::lock_vault,
             commands::set_auto_lock,
+            commands::set_clipboard_seconds,
             commands::set_screen_shield,
             commands::touch_vault,
             commands::list_items,
@@ -63,6 +77,7 @@ pub fn run() {
             commands::export_backup_file,
             commands::import_backup_file,
             commands::otpauth_uri,
+            commands::security_audit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VoidVault");

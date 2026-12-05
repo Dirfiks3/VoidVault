@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { KeyfilePicker } from "../../components/KeyfilePicker";
+import { OnScreenKeyboard } from "../../components/OnScreenKeyboard";
 import { Button, Icon, TextInput } from "../../components/ui";
 import { api, errorMessage } from "../../lib/ipc";
 import { useVaultStore } from "../../store/vaultStore";
@@ -18,6 +19,10 @@ export function LockScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [assessment, setAssessment] = useState<PasswordAssessment | null>(null);
+  const [osk, setOsk] = useState(() => {
+    try { return localStorage.getItem("voidvault.osk") === "1"; } catch { return false; }
+  });
+  const [oskTarget, setOskTarget] = useState<"password" | "confirm">("password");
 
   const isCreate = !status?.exists;
   const keyfileRequired = status?.keyfileRequired ?? false;
@@ -96,17 +101,25 @@ export function LockScreen() {
 
         <div className="mt-6 flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <span className="text-xs text-[var(--void-text-secondary)]">Мастер-пароль</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-[var(--void-text-secondary)]">Мастер-пароль</span>
+              <button type="button" onClick={() => setOsk((v) => { const n=!v; try{localStorage.setItem("voidvault.osk", n?"1":"0");}catch{} return n; })} className={"text-[10px] transition-colors " + (osk ? "text-[#b8aeff]" : "text-[var(--void-text-muted)] hover:text-[var(--void-text-secondary)]")}>
+                {osk ? "Скрыть клавиатуру" : "Экранная клавиатура"}
+              </button>
+            </div>
             <div className="relative">
               <TextInput
                 type={visible ? "text" : "password"}
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onFocus={() => setOskTarget("password")}
+                onChange={(event) => { if (!osk) setPassword(event.target.value); }}
                 onKeyDown={(event) => {
+                  if (osk && event.key.length === 1) { event.preventDefault(); return; }
                   if (event.key === "Enter") void submit();
                 }}
                 placeholder={isCreate ? "Минимум 8 символов" : "Введите мастер-пароль"}
                 autoFocus
+                readOnly={osk}
                 autoComplete={isCreate ? "new-password" : "current-password"}
                 className="pr-11"
               />
@@ -128,11 +141,14 @@ export function LockScreen() {
                 <TextInput
                   type={visible ? "text" : "password"}
                   value={confirm}
-                  onChange={(event) => setConfirm(event.target.value)}
+                  onFocus={() => setOskTarget("confirm")}
+                  onChange={(event) => { if (!osk) setConfirm(event.target.value); }}
                   onKeyDown={(event) => {
+                    if (osk && event.key.length === 1) { event.preventDefault(); return; }
                     if (event.key === "Enter") void submit();
                   }}
                   placeholder="Повторите мастер-пароль"
+                  readOnly={osk}
                   autoComplete="new-password"
                 />
               </div>
@@ -172,6 +188,24 @@ export function LockScreen() {
               <Icon name="x" />
               {error}
             </p>
+          )}
+
+          {osk && (
+            <OnScreenKeyboard
+              onKey={(ch) => {
+                if (oskTarget === "confirm" && isCreate) setConfirm((v) => v + ch);
+                else setPassword((v) => v + ch);
+              }}
+              onBackspace={() => {
+                if (oskTarget === "confirm" && isCreate) setConfirm((v) => v.slice(0, -1));
+                else setPassword((v) => v.slice(0, -1));
+              }}
+              onClear={() => {
+                if (oskTarget === "confirm" && isCreate) setConfirm("");
+                else setPassword("");
+              }}
+              onEnter={() => void submit()}
+            />
           )}
 
           <Button variant="primary" onClick={() => void submit()} disabled={busy} className="w-full">

@@ -35,6 +35,7 @@ interface VaultStore {
   unlock: (masterPassword: string, keyfilePath?: string) => Promise<void>;
   lock: () => Promise<void>;
   setAutoLock: (minutes: number) => Promise<void>;
+  setClipboardSeconds: (seconds: number) => Promise<void>;
   setScreenShield: (enabled: boolean) => Promise<void>;
   openNew: () => void;
   openItem: (id: string) => Promise<void>;
@@ -151,6 +152,16 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
     }
   },
 
+  setClipboardSeconds: async (seconds) => {
+    try {
+      const status = await api.setClipboardSeconds(seconds);
+      set({ status });
+      get().notify(`Очистка буфера: ${seconds} с`);
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+    }
+  },
+
   setScreenShield: async (enabled) => {
     try {
       const status = await api.setScreenShield(enabled);
@@ -208,9 +219,10 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
 
   copy: async (text) => {
     try {
-      await api.copySecret(text);
+      const result = await api.copySecret(text);
+      const seconds = result?.expiresInSeconds ?? get().status?.clipboardSeconds ?? 30;
       if (clipboardTimer) window.clearInterval(clipboardTimer);
-      set({ clipboardLeft: 30 });
+      set({ clipboardLeft: seconds });
       clipboardTimer = window.setInterval(() => {
         const left = get().clipboardLeft - 1;
         if (left <= 0) {
@@ -220,7 +232,7 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
           set({ clipboardLeft: left });
         }
       }, 1000);
-      get().notify("Скопировано · автоочистка через 30 с");
+      get().notify(`Скопировано · автоочистка через ${seconds} с`);
     } catch (error) {
       get().notify(errorMessage(error), "error");
     }

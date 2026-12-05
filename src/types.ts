@@ -56,6 +56,7 @@ export interface VaultStatus {
   exists: boolean;
   unlocked: boolean;
   autoLockMinutes: number;
+  clipboardSeconds: number;
   itemCount: number;
   kdf: KdfParams | null;
   keyfileRequired: boolean;
@@ -101,4 +102,25 @@ export interface PasswordAssessment {
   suggestions: string[];
 }
 
-export type View = "items" | "generator" | "backup" | "settings";
+export interface SecurityIssue {
+  id: string;
+  title: string;
+  kind: string;
+  severity: "high" | "medium" | "low" | string;
+  detail: string;
+}
+
+export interface SecurityAudit {
+  score: number;
+  totalItems: number;
+  weakPasswords: number;
+  reusedPasswords: number;
+  shortPasswords: number;
+  commonPasswords: number;
+  missingTotp: number;
+  oldPasswords: number;
+  emptyPasswords: number;
+  issues: SecurityIssue[];
+}
+
+export type View = "items" | "generator" | "backup" | "audit" | "settings";

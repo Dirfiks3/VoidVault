@@ -14,11 +14,12 @@ interface Props {
   item: ItemSummary;
   onOpen: () => void;
   onCopyPassword: () => void;
+  onCopyUsername: () => void;
   onCopyTotp: () => void;
   onToggleFavorite: () => void;
 }
 
-export function ItemCard({ item, onOpen, onCopyPassword, onCopyTotp, onToggleFavorite }: Props) {
+export function ItemCard({ item, onOpen, onCopyPassword, onCopyUsername, onCopyTotp, onToggleFavorite }: Props) {
   const period = item.totp?.period ?? 30;
   const remaining = item.totp?.secondsRemaining ?? 0;
   const countdown = period > 0 ? remaining / period : 0;
@@ -54,7 +55,9 @@ export function ItemCard({ item, onOpen, onCopyPassword, onCopyTotp, onToggleFav
       </div>
 
       {item.username && (
-        <p className="mono mt-4 truncate text-xs text-[var(--void-text-secondary)]">{item.username}</p>
+        <button onClick={onCopyUsername} className="mono mt-4 truncate text-left text-xs text-[var(--void-text-secondary)] transition-colors hover:text-[var(--void-text)]" title="Скопировать логин">
+          {item.username}
+        </button>
       )}
 
       {item.tags.length > 0 && (

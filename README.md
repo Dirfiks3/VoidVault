@@ -4,9 +4,9 @@
 
 <p align="center">
   <a href="https://github.com/Dirfiks3/VoidVault/releases/latest"><img src="https://img.shields.io/github/v/release/Dirfiks3/VoidVault?style=for-the-badge&logo=github&label=release&color=111820&labelColor=0e1112" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/Windows-0.4.0-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
-  <img src="https://img.shields.io/badge/Linux-0.4.0-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux">
-  <img src="https://img.shields.io/badge/macOS-0.4.0-999999?style=for-the-badge&logo=apple&logoColor=white" alt="macOS">
+  <img src="https://img.shields.io/badge/Windows-0.7.0-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
+  <img src="https://img.shields.io/badge/Linux-0.7.0-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux">
+  <img src="https://img.shields.io/badge/macOS-0.7.0-999999?style=for-the-badge&logo=apple&logoColor=white" alt="macOS">
   <img src="https://img.shields.io/badge/Android-from%20source-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Android">
   <img src="https://img.shields.io/badge/100%25-offline-0B6E77?style=for-the-badge&logo=wifi&logoColor=white" alt="Offline">
   <img src="https://img.shields.io/badge/Rust-core-DEA584?style=for-the-badge&logo=rust&logoColor=black" alt="Rust core">
@@ -30,16 +30,16 @@
 
 | Платформа | Файл | Что это |
 |---|---|---|
-| **Windows** | [VoidVault_0.4.0_x64-setup.exe](https://github.com/Dirfiks3/VoidVault/releases/download/v0.4.0/VoidVault_0.4.0_x64-setup.exe) | Установщик NSIS — рекомендуемый вариант |
-| **Windows** | [VoidVault_0.4.0_x64_en-US.msi](https://github.com/Dirfiks3/VoidVault/releases/download/v0.4.0/VoidVault_0.4.0_x64_en-US.msi) | MSI-установщик |
-| **Linux** | [VoidVault_0.4.0_amd64.AppImage](https://github.com/Dirfiks3/VoidVault/releases/download/v0.4.0/VoidVault_0.4.0_amd64.AppImage) | Portable AppImage, x86_64 |
-| **Linux** | [VoidVault_0.4.0_amd64.deb](https://github.com/Dirfiks3/VoidVault/releases/download/v0.4.0/VoidVault_0.4.0_amd64.deb) | Пакет DEB для Debian/Ubuntu |
-| **Linux** | [VoidVault-0.4.0-1.x86_64.rpm](https://github.com/Dirfiks3/VoidVault/releases/download/v0.4.0/VoidVault-0.4.0-1.x86_64.rpm) | Пакет RPM для RHEL-семейства |
-| **macOS** | [VoidVault_0.4.0_aarch64.dmg](https://github.com/Dirfiks3/VoidVault/releases/download/v0.4.0/VoidVault_0.4.0_aarch64.dmg) | DMG для Apple Silicon |
+| **Windows** | [VoidVault_0.7.0_x64-setup.exe](https://github.com/Dirfiks3/VoidVault/releases/download/v0.7.0/VoidVault_0.7.0_x64-setup.exe) | Установщик NSIS — рекомендуемый вариант |
+| **Windows** | [VoidVault_0.7.0_x64_en-US.msi](https://github.com/Dirfiks3/VoidVault/releases/download/v0.7.0/VoidVault_0.7.0_x64_en-US.msi) | MSI-установщик |
+| **Linux** | [VoidVault_0.7.0_amd64.AppImage](https://github.com/Dirfiks3/VoidVault/releases/download/v0.7.0/VoidVault_0.7.0_amd64.AppImage) | Portable AppImage, x86_64 |
+| **Linux** | [VoidVault_0.7.0_amd64.deb](https://github.com/Dirfiks3/VoidVault/releases/download/v0.7.0/VoidVault_0.7.0_amd64.deb) | Пакет DEB для Debian/Ubuntu |
+| **Linux** | [VoidVault-0.7.0-1.x86_64.rpm](https://github.com/Dirfiks3/VoidVault/releases/download/v0.7.0/VoidVault-0.7.0-1.x86_64.rpm) | Пакет RPM для RHEL-семейства |
+| **macOS** | [VoidVault_0.7.0_aarch64.dmg](https://github.com/Dirfiks3/VoidVault/releases/download/v0.7.0/VoidVault_0.7.0_aarch64.dmg) | DMG для Apple Silicon |
 | **Android** | Сборка из исходников | Публичного APK нет: keystore и пароль остаются на машине сборщика |
-| **Исходники** | [v0.4.0.zip](https://github.com/Dirfiks3/VoidVault/archive/refs/tags/v0.4.0.zip) | Чистый проект без `node_modules`, `target` и секретов |
+| **Исходники** | [v0.7.0.zip](https://github.com/Dirfiks3/VoidVault/archive/refs/tags/v0.7.0.zip) | Чистый проект без `node_modules`, `target` и секретов |
 
-SHA-256 всех файлов опубликован в `SHA256SUMS-*.txt` в [релизе](https://github.com/Dirfiks3/VoidVault/releases/tag/v0.4.0) и сверен с загруженными ассетами.
+SHA-256 всех файлов опубликован в `SHA256SUMS-*.txt` в [релизе](https://github.com/Dirfiks3/VoidVault/releases/tag/v0.7.0) и сверен с загруженными ассетами.
 
 > Подпись кода Windows сейчас отсутствует: для неё нужен OV/EV-сертификат. Это честно задокументированная оговорка, а не скрытый механизм защиты.
 >
@@ -154,11 +154,11 @@ VOIDVAULT 1
 
 ### Проверка сборки
 
-1. Скачай установщик и соответствующий `SHA256SUMS-*.txt` из [релиза](https://github.com/Dirfiks3/VoidVault/releases/tag/v0.4.0).
+1. Скачай установщик и соответствующий `SHA256SUMS-*.txt` из [релиза](https://github.com/Dirfiks3/VoidVault/releases/tag/v0.7.0).
 2. Сверь хэш, например:
 
    ```powershell
-   Get-FileHash .\VoidVault_0.4.0_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\VoidVault_0.7.0_x64-setup.exe -Algorithm SHA256
    ```
 
 3. В [Actions](https://github.com/Dirfiks3/VoidVault/actions) открой сборку для нужного тега и проверь attestation: бинарник должен быть собран из того же коммита, что и релиз.

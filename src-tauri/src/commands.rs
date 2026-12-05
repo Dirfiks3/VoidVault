@@ -30,6 +30,7 @@ pub fn vault_status(state: State<'_, VaultState>) -> AppResult<VaultStatus> {
         exists,
         unlocked: state.is_unlocked(),
         auto_lock_minutes: state.auto_lock_minutes(),
+        clipboard_seconds: state.clipboard_seconds(),
         item_count,
         kdf: state.kdf(),
         keyfile_required: state.requires_keyfile(),
@@ -117,6 +118,12 @@ pub fn lock_vault(app: AppHandle, state: State<'_, VaultState>) -> AppResult<Vau
 #[tauri::command]
 pub fn set_auto_lock(state: State<'_, VaultState>, minutes: u64) -> AppResult<VaultStatus> {
     state.set_auto_lock_minutes(minutes)?;
+    vault_status(state)
+}
+
+#[tauri::command]
+pub fn set_clipboard_seconds(state: State<'_, VaultState>, seconds: u64) -> AppResult<VaultStatus> {
+    state.set_clipboard_seconds(seconds)?;
     vault_status(state)
 }
 
@@ -349,18 +356,19 @@ pub fn copy_secret(
     if secret.is_empty() {
         return Err(AppError::new("Нечего копировать"));
     }
+    let seconds = state.clipboard_seconds();
     let token = state.clipboard_token.fetch_add(1, Ordering::SeqCst) + 1;
     app.clipboard()
         .write_secret(&*secret)
         .map_err(|error| AppError::new(format!("Не удалось скопировать: {error}")))?;
 
-    // Держим копию только внутри потока очистки: если за 30 секунд пользователь
+    // Держим копию только внутри потока очистки: если за N секунд пользователь
     // скопировал что-то другое, буфер трогать нельзя. Zeroizing снимет копию
     // при завершении потока даже при ошибке чтения буфера.
     let expected = Zeroizing::new(secret.as_bytes().to_vec());
     let app_handle = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(30));
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
         let current = app_handle
             .state::<VaultState>()
             .clipboard_token
@@ -377,7 +385,7 @@ pub fn copy_secret(
     });
 
     Ok(ClipboardStatus {
-        expires_in_seconds: 30,
+        expires_in_seconds: seconds,
     })
 }
 
@@ -474,6 +482,162 @@ pub fn otpauth_uri(state: State<'_, VaultState>, id: String) -> AppResult<String
         "otpauth://totp/{label}?secret={encoded_secret}&issuer=VoidVault&algorithm=SHA1&digits=6&period=30"
     ))
 }
+
+#[tauri::command]
+pub fn security_audit(state: State<'_, VaultState>) -> AppResult<crate::models::SecurityAudit> {
+    use crate::models::{SecurityAudit, SecurityIssue};
+    use std::collections::HashMap;
+
+    let key = state.ensure_unlocked()?;
+    let conn = state.conn.lock().unwrap();
+    let items = db::query_items(&conn)?;
+    drop(conn);
+
+    let now = Utc::now();
+    let mut issues: Vec<SecurityIssue> = Vec::new();
+    let mut weak_passwords = 0usize;
+    let mut short_passwords = 0usize;
+    let mut common_passwords = 0usize;
+    let mut missing_totp = 0usize;
+    let mut old_passwords = 0usize;
+    let mut empty_passwords = 0usize;
+    let mut seen: HashMap<String, Vec<String>> = HashMap::new();
+    let mut total_logins = 0usize;
+
+    for stored in &items {
+        let id = &stored.id;
+        let title = crypto::decrypt_field(&key, &crypto::field_aad(id, "title"), &stored.title)?;
+        let password = crypto::decrypt_field(&key, &crypto::field_aad(id, "password"), &stored.password)?;
+        let totp_secret = crypto::decrypt_field(&key, &crypto::field_aad(id, "totpSecret"), &stored.totp_secret)?;
+        let category = Category::parse(&stored.category)?;
+        let label = if title.trim().is_empty() { "Без названия".to_string() } else { title.clone() };
+
+        if category == Category::Login {
+            total_logins += 1;
+            if totp_secret.trim().is_empty() {
+                missing_totp += 1;
+                issues.push(SecurityIssue {
+                    id: id.clone(),
+                    title: label.clone(),
+                    kind: "missing_totp".to_string(),
+                    severity: "medium".to_string(),
+                    detail: "Для логина не настроен 2FA-код".to_string(),
+                });
+            }
+        }
+
+        if password.is_empty() {
+            if matches!(category, Category::Login | Category::ApiKey | Category::Ssh) {
+                empty_passwords += 1;
+                issues.push(SecurityIssue {
+                    id: id.clone(),
+                    title: label.clone(),
+                    kind: "empty_password".to_string(),
+                    severity: "high".to_string(),
+                    detail: "Пустой пароль/секрет".to_string(),
+                });
+            }
+        } else {
+            let chars = password.chars().count();
+            let assessment = security::assess_password(&password);
+            if chars < 12 {
+                short_passwords += 1;
+                issues.push(SecurityIssue {
+                    id: id.clone(),
+                    title: label.clone(),
+                    kind: "short".to_string(),
+                    severity: "medium".to_string(),
+                    detail: format!("Слишком короткий пароль ({chars} симв.)"),
+                });
+            }
+            if security::is_common_password(&password) {
+                common_passwords += 1;
+                issues.push(SecurityIssue {
+                    id: id.clone(),
+                    title: label.clone(),
+                    kind: "common".to_string(),
+                    severity: "high".to_string(),
+                    detail: "Пароль найден в списке распространённых".to_string(),
+                });
+            } else if assessment.score <= 1 {
+                weak_passwords += 1;
+                issues.push(SecurityIssue {
+                    id: id.clone(),
+                    title: label.clone(),
+                    kind: "weak".to_string(),
+                    severity: "high".to_string(),
+                    detail: format!("Слабый пароль ({} / {} бит)", assessment.label, assessment.entropy_bits.round() as i64),
+                });
+            }
+            seen.entry(password.clone()).or_default().push(label.clone());
+        }
+
+        if let Ok(updated) = chrono::DateTime::parse_from_rfc3339(&stored.updated_at) {
+            let age_days = (now - updated.with_timezone(&Utc)).num_days();
+            if age_days > 180 && !password.is_empty() {
+                old_passwords += 1;
+                issues.push(SecurityIssue {
+                    id: id.clone(),
+                    title: label.clone(),
+                    kind: "old".to_string(),
+                    severity: "low".to_string(),
+                    detail: format!("Пароль не менялся {age_days} дн."),
+                });
+            }
+        }
+    }
+
+    let mut reused_passwords = 0usize;
+    for (pw, labels) in &seen {
+        if labels.len() > 1 {
+            reused_passwords += labels.len();
+            let shown: Vec<String> = labels.iter().take(3).cloned().collect();
+            let more = if labels.len() > 3 { format!(" и ещё {}", labels.len() - 3) } else { String::new() };
+            // mask pw in detail not needed; we don't show it
+            let _ = pw;
+            issues.push(SecurityIssue {
+                id: String::new(),
+                title: shown.join(", "),
+                kind: "reused".to_string(),
+                severity: "high".to_string(),
+                detail: format!("Один пароль используется в {} записях{more}", labels.len()),
+            });
+        }
+    }
+
+    // score: start at 100, subtract penalties
+    let mut score: i32 = 100;
+    score -= (weak_passwords as i32) * 10;
+    score -= (common_passwords as i32) * 15;
+    score -= (reused_passwords as i32) * 8;
+    score -= (short_passwords as i32) * 5;
+    score -= (empty_passwords as i32) * 12;
+    score -= (old_passwords as i32) * 2;
+    score -= (missing_totp as i32) * 2;
+    let score = score.clamp(0, 100) as u8;
+
+    // Sort issues by severity
+    issues.sort_by(|a, b| {
+        let rank = |s: &str| match s { "high" => 0, "medium" => 1, _ => 2 };
+        rank(&a.severity).cmp(&rank(&b.severity))
+    });
+    issues.truncate(60);
+
+    let _ = total_logins;
+    Ok(SecurityAudit {
+        score,
+        total_items: items.len(),
+        weak_passwords,
+        reused_passwords,
+        short_passwords,
+        common_passwords,
+        missing_totp,
+        old_passwords,
+        empty_passwords,
+        issues,
+    })
+}
+
 
 fn urlencode(value: &str) -> String {
     value

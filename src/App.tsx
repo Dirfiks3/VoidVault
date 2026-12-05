@@ -42,9 +42,22 @@ export default function App() {
     const visibility = () => {
       if (document.visibilityState === "hidden") void useVaultStore.getState().lock();
     };
+    const onBlur = () => { void useVaultStore.getState().lock(); };
+    const onContextMenu = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      const tag = (t?.tagName || "").toLowerCase();
+      const editable = tag === "input" || tag === "textarea" || t?.isContentEditable;
+      if (!editable) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => { e.preventDefault(); };
+    const onDragOver = (e: DragEvent) => { e.preventDefault(); };
 
     window.addEventListener("pointerdown", activity, { passive: true });
     window.addEventListener("keydown", activity);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("dragover", onDragOver);
     document.addEventListener("visibilitychange", visibility);
 
     let unlistenFocus: (() => void) | undefined;
@@ -84,6 +97,10 @@ export default function App() {
     return () => {
       window.removeEventListener("pointerdown", activity);
       window.removeEventListener("keydown", activity);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("dragover", onDragOver);
       document.removeEventListener("visibilitychange", visibility);
       unlistenFocus?.();
       unlistenClipboard?.();

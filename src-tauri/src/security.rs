@@ -54,6 +54,22 @@ fn contains_sequence(password: &str) -> bool {
         .any(is_sequential)
 }
 
+const COMMON_PASSWORDS: &[&str] = &[
+    "password", "password1", "password123", "123456", "12345678", "123456789", "1234567890",
+    "qwerty", "qwerty123", "qwertyuiop", "admin", "admin123", "letmein", "welcome", "monkey",
+    "dragon", "iloveyou", "login", "abc123", "111111", "000000", "123123", "1q2w3e4r",
+    "master", "sunshine", "princess", "football", "baseball", "passw0rd", "zaq12wsx",
+    "пароль", "админ", "qwe123", "qazwsx", "trustno1",
+];
+
+pub fn is_common_password(password: &str) -> bool {
+    if password.is_empty() {
+        return false;
+    }
+    let lowered = password.trim().to_lowercase();
+    COMMON_PASSWORDS.iter().any(|p| *p == lowered)
+}
+
 /// Оценка энтропии с учётом размера алфавита и типичных слабых паттернов.
 /// Значение приблизительное, но консервативное: штрафы только уменьшают
 /// оценку, никогда не завышают её.
@@ -109,6 +125,10 @@ pub fn assess_password(password: &str) -> PasswordAssessment {
     if digits_only {
         entropy_bits = entropy_bits.min(30.0);
     }
+    let common = is_common_password(password);
+    if common {
+        entropy_bits = entropy_bits.min(12.0);
+    }
     let (score, label) = if entropy_bits < 28.0 {
         (0, "Очень слабый")
     } else if entropy_bits < 45.0 {
@@ -122,6 +142,9 @@ pub fn assess_password(password: &str) -> PasswordAssessment {
     };
 
     let mut suggestions = Vec::new();
+    if common {
+        suggestions.push("Этот пароль слишком распространён — замените его уникальным");
+    }
     if pool < 62 {
         suggestions.push("Добавьте заглавные буквы, цифры и символы");
     }

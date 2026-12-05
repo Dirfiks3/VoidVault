@@ -33,6 +33,9 @@ export const api = {
   setAutoLock: (minutes: number) =>
     invoke<VaultStatus>("set_auto_lock", { minutes }),
 
+  setClipboardSeconds: (seconds: number) =>
+    invoke<VaultStatus>("set_clipboard_seconds", { seconds }),
+
   setScreenShield: (enabled: boolean) =>
     invoke<VaultStatus>("set_screen_shield", { enabled }),
 
@@ -110,6 +113,8 @@ export const api = {
     }),
 
   otpauthUri: (id: string) => invoke<string>("otpauth_uri", { id }),
+
+  securityAudit: () => invoke<import("../types").SecurityAudit>("security_audit"),
 };
 
 export function errorMessage(error: unknown): string {

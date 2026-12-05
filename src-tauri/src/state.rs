@@ -16,6 +16,7 @@ use std::{
 };
 
 const DEFAULT_AUTO_LOCK_MINUTES: u64 = 5;
+const DEFAULT_CLIPBOARD_SECONDS: u64 = 30;
 
 pub struct VaultState {
     pub conn: Mutex<Connection>,
@@ -23,6 +24,7 @@ pub struct VaultState {
     kdf: RwLock<Option<KdfParams>>,
     last_activity: AtomicU64,
     auto_lock_ms: AtomicU64,
+    clipboard_seconds: AtomicU64,
     backup_authorized_until: AtomicU64,
     pub clipboard_token: AtomicU64,
     keyfile_required: AtomicBool,
@@ -42,8 +44,12 @@ impl VaultState {
     pub fn new(conn: Connection) -> AppResult<Self> {
         let auto_lock_minutes = db::get_meta(&conn, "autoLockMinutes")?
             .and_then(|value| value.parse::<u64>().ok())
-            .filter(|minutes| [1, 5, 15].contains(minutes))
+            .filter(|minutes| [1, 5, 15, 30].contains(minutes))
             .unwrap_or(DEFAULT_AUTO_LOCK_MINUTES);
+        let clipboard_seconds = db::get_meta(&conn, "clipboardSeconds")?
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|seconds| [15, 30, 60].contains(seconds))
+            .unwrap_or(DEFAULT_CLIPBOARD_SECONDS);
 
         if let Some(version) = db::get_meta(&conn, "schemaVersion")? {
             if version != db::SCHEMA_VERSION {
@@ -63,6 +69,7 @@ impl VaultState {
             kdf: RwLock::new(kdf),
             last_activity: AtomicU64::new(0),
             auto_lock_ms: AtomicU64::new(auto_lock_minutes * 60 * 1000),
+            clipboard_seconds: AtomicU64::new(clipboard_seconds),
             backup_authorized_until: AtomicU64::new(0),
             clipboard_token: AtomicU64::new(0),
             keyfile_required: AtomicBool::new(keyfile_required),
@@ -162,14 +169,30 @@ impl VaultState {
     }
 
     pub fn set_auto_lock_minutes(&self, minutes: u64) -> AppResult<()> {
-        if ![1, 5, 15].contains(&minutes) {
-            return Err(AppError::new("Допустимые значения: 1, 5 или 15 минут"));
+        if ![1, 5, 15, 30].contains(&minutes) {
+            return Err(AppError::new("Допустимые значения: 1, 5, 15 или 30 минут"));
         }
         let conn = self.conn.lock().unwrap();
         db::set_meta(&conn, "autoLockMinutes", &minutes.to_string())?;
         drop(conn);
         self.auto_lock_ms
             .store(minutes * 60 * 1000, Ordering::SeqCst);
+        self.touch();
+        Ok(())
+    }
+
+    pub fn clipboard_seconds(&self) -> u64 {
+        self.clipboard_seconds.load(Ordering::SeqCst)
+    }
+
+    pub fn set_clipboard_seconds(&self, seconds: u64) -> AppResult<()> {
+        if ![15, 30, 60].contains(&seconds) {
+            return Err(AppError::new("Допустимые значения: 15, 30 или 60 секунд"));
+        }
+        let conn = self.conn.lock().unwrap();
+        db::set_meta(&conn, "clipboardSeconds", &seconds.to_string())?;
+        drop(conn);
+        self.clipboard_seconds.store(seconds, Ordering::SeqCst);
         self.touch();
         Ok(())
     }

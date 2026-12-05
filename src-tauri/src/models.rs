@@ -153,6 +153,7 @@ pub struct VaultStatus {
     pub exists: bool,
     pub unlocked: bool,
     pub auto_lock_minutes: u64,
+    pub clipboard_seconds: u64,
     pub item_count: usize,
     pub kdf: Option<KdfParams>,
     pub keyfile_required: bool,
@@ -206,6 +207,31 @@ pub struct GeneratedSecret {
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardStatus {
     pub expires_in_seconds: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityIssue {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub severity: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityAudit {
+    pub score: u8,
+    pub total_items: usize,
+    pub weak_passwords: usize,
+    pub reused_passwords: usize,
+    pub short_passwords: usize,
+    pub common_passwords: usize,
+    pub missing_totp: usize,
+    pub old_passwords: usize,
+    pub empty_passwords: usize,
+    pub issues: Vec<SecurityIssue>,
 }
 
 #[cfg(test)]

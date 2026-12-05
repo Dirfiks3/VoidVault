@@ -39,7 +39,8 @@ type IconName =
   | "clock"
   | "offline"
   | "chevron"
-  | "generator";
+  | "generator"
+  | "audit";
 
 const paths: Record<IconName, ReactNode> = {
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
@@ -67,6 +68,7 @@ const paths: Record<IconName, ReactNode> = {
   offline: <><path d="m2 2 20 20" /><path d="M8.5 16.5a5 5 0 0 1 7 0" /><path d="M5 12a10 10 0 0 1 3-2" /><path d="M16 8a10 10 0 0 1 3 2" /><path d="M12 20h.01" /></>,
   chevron: <path d="m9 18 6-6-6-6" />,
   generator: <><path d="M9 3 4 12l5 9" /><path d="m15 3 5 9-5 9" /><path d="M12 8v8" /></>,
+  audit: <><path d="M12 3 20 7v5c0 5.25-3.4 8.45-8 10-4.6-1.55-8-4.75-8-10V7l8-4Z" /><path d="m9 12 2 2 4-5" /></>,
 };
 
 export function Icon({ name, className = "h-4 w-4" }: { name: IconName; className?: string }) {
@@ -139,8 +141,9 @@ export function SecurityRibbon() {
   const items = [
     { label: "LOCAL ONLY", tone: "accent" },
     { label: "AES-256-GCM", tone: "plain" },
-    { label: "CLIPBOARD 30S", tone: "plain" },
-    { label: "LOCK ON BLUR", tone: "good" },
+    { label: "AUTO-CLEAR", tone: "plain" },
+    { label: "AUDIT", tone: "good" },
+    { label: "PANIC LOCK", tone: "plain" },
   ] as const;
 
   return (
@@ -161,7 +164,7 @@ export function SecurityRibbon() {
           {item.label}
         </span>
       ))}
-      <span className="mono ml-auto text-[10px] text-[var(--void-text-muted)]">v0.4.0</span>
+      <span className="mono ml-auto text-[10px] text-[var(--void-text-muted)]">v0.7.0</span>
     </div>
   );
 }
