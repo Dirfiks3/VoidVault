@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <!-- No trusted CAs needed: app has no network features. -->
+        </trust-anchors>
+    </base-config>
+</network-security-config>

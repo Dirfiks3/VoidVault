@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=VoidVault
+Comment=Offline password manager
+Exec=voidvault
+Icon=security-high
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;vault;totp;offline;
+StartupWMClass=com.voidvault.vault

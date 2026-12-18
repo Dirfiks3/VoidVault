@@ -1,0 +1,69 @@
+[package]
+name = "voidvault"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.90"
+description = "VoidVault — offline password and 2FA manager (native Slint UI)"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "voidvault"
+path = "src/main.rs"
+
+[dependencies]
+argon2 = "0.5"
+aes-gcm = "0.10"
+rand = "0.9"
+zeroize = { version = "1.8", features = ["zeroize_derive"] }
+subtle = "2"
+base64 = "0.22"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+totp-rs = "5"
+base32 = "0.4"
+time = { version = "0.3", features = ["formatting", "local-offset"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.19", features = ["unstable-winit-030", "unstable-fontique-012", "renderer-skia", "renderer-software"] }
+libc = "0.2"
+arboard = "3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06", "renderer-skia", "compat-1-2", "std", "unstable-fontique-012"] }
+libc = "0.2"
+jni = "0.21"
+ndk-context = "0.1"
+
+[build-dependencies]
+slint-build = "1.19"
+cc = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[package.metadata.generate-rpm]
+summary = "Native offline password manager (Rust + Slint)"
+license = "MIT"
+assets = [
+  { source = "target/release/voidvault", dest = "/usr/bin/voidvault", mode = "755" },
+  { source = "packaging/com.voidvault.vault.desktop", dest = "/usr/share/applications/com.voidvault.vault.desktop", mode = "644" },
+  { source = "LICENSE", dest = "/usr/share/licenses/voidvault/LICENSE", mode = "644", doc = true },
+  { source = "README.md", dest = "/usr/share/doc/voidvault/README.md", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+fontconfig = "*"
+libxkbcommon = "*"
+libwayland-client = "*"
+libX11 = "*"
+mesa-libGL = "*"
