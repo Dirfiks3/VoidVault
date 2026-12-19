@@ -1,60 +1,72 @@
 <p align="center">
-  <img src="docs/logo.png" alt="VoidVault" width="96" />
+  <img src="docs/voidvault-banner.png" alt="VoidVault" width="100%" />
 </p>
 
-# VoidVault
+<p align="center">
+  <a href="README.md">English</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.uk.md">Українська</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-Локальный менеджер паролей и 2FA. Rust + Slint. Без сети, без WebView, без облака.
+<p align="center">
+  Local password and 2FA manager. Rust + Slint. No network. No WebView. No cloud.
+</p>
 
-`v1.0.0` — крупнейшее обновление проекта: общий нативный код для Linux и Android, защита на уровне Android-платформы, усиленное хранение ключа в памяти.
+<p align="center">
+  <code>v1.0.0</code> · largest release · Linux / Android / Windows
+</p>
 
-## Состав релиза
+---
 
-| Платформа | Артефакт |
+## Release
+
+| Platform | Artifact |
 |---|---|
 | Android arm64-v8a | `VoidVault-1.0.0-android-arm64-v8a.apk` |
 | Windows x86_64 | `VoidVault-1.0.0-windows-x86_64.exe` / `.zip` |
 | Debian / Ubuntu | `VoidVault-1.0.0-linux-amd64.deb` |
 | Fedora / RHEL / openSUSE | `VoidVault-1.0.0-linux-x86_64.rpm` |
-| Другие Linux-дистрибутивы | `VoidVault-1.0.0-linux-x86_64.tar.gz` |
+| Other Linux distros | `VoidVault-1.0.0-linux-x86_64.tar.gz` |
 
-## Что изменилось в v1.0.0
+## v1.0.0
 
-### Платформа
-- Нативное Android-приложение (`NativeActivity`, arm64-v8a) на общем коде с desktop.
-- Один UI-стек: Slint. Один crypto/storage-стек: Rust.
-- Desktop-сборка сохранена: Linux binary / RPM / DEB / tar.gz.
+### Platform
+- Native Android app (`NativeActivity`, arm64-v8a) built from the same codebase as desktop.
+- One UI stack: Slint. One crypto/storage stack: Rust.
+- Desktop builds: Linux binary / RPM / DEB / tar.gz / Windows exe.
 
-### Защита Android
-- `FLAG_SECURE` блокирует скриншоты, запись экрана и preview в recent apps. Флаг повторно применяется на `InitWindow`, `Resume`, `WindowResized`, `GainedFocus`.
-- `android:allowBackup="false"`. Cloud backup и device transfer отключены (`data_extraction_rules.xml`, `backup_rules.xml`).
-- `usesCleartextTraffic="false"`. Network security config без доверенных CA.
-- В манифесте нет разрешения `INTERNET`.
-- База хранится в private storage приложения (`0700/0600`).
+### Android protection
+- `FLAG_SECURE` blocks screenshots, screen recording, and recent-app preview. Re-applied on `InitWindow`, `Resume`, `WindowResized`, `GainedFocus`.
+- `android:allowBackup="false"`. Cloud backup and device transfer disabled (`data_extraction_rules.xml`, `backup_rules.xml`).
+- `usesCleartextTraffic="false"`. Network security config with no trusted CAs.
+- No `INTERNET` permission in the manifest.
+- Database stored in app-private storage (`0700/0600`).
 
-### Криптография и память
-- Argon2id: `64 MiB`, `3` итерации, `parallelism 4`, ключ `32` байта.
-- AES-256-GCM для полей. AAD привязан к ID записи и имени поля.
-- Мастер-ключ живёт только в памяти процесса и обнуляется при блокировке/выходе.
-- Memory guard: `mlock`/`VirtualLock` (где доступно) + безопасное обнуление.
-- На x86_64 Linux/Android: ручные ASM-рутины для wipe / cache-line flush / fences / constant-time compare / secure copy.
-- Best-effort hardening процесса: `PR_SET_DUMPABLE=0`, отключение core dumps.
+### Crypto and memory
+- Argon2id: `64 MiB`, `3` iterations, `parallelism 4`, `32`-byte key.
+- AES-256-GCM per field. AAD binds ciphertext to record ID and field name.
+- Master key lives in process memory only and is wiped on lock/exit.
+- Memory guard: `mlock`/`VirtualLock` (where available) + secure wipe.
+- x86_64 Linux/Android: hand-written ASM routines for wipe / cache-line flush / fences / constant-time compare / secure copy.
+- Best-effort process hardening: `PR_SET_DUMPABLE=0`, core dumps disabled.
 
-### Поведение
+### Behavior
 - Panic lock: `Ctrl+Shift+L`.
-- Режим паранойи: блокировка при потере фокуса/сворачивании.
-- Буфер обмена очищается через 10 секунд (если значение всё ещё принадлежит приложению).
-- Опциональная защита экрана на Linux: `VOIDVAULT_PROTECT_SCREEN=1`.
+- Paranoia mode: lock on focus loss/minimize.
+- Clipboard auto-clear after 10 seconds (only when the value still belongs to the app).
+- Optional Linux screen protection: `VOIDVAULT_PROTECT_SCREEN=1`.
 
-## Хранение
+## Storage
 
-- Linux: `~/.local/share/com.voidvault.vault/voidvault.sqlite3` (или `$XDG_DATA_HOME/...`)
-- Android: private app storage (`.../files/voidvault.sqlite3`)
-- Переопределение: `VOIDVAULT_DB=/path/to/vault.sqlite3`
+- Linux: `~/.local/share/com.voidvault.vault/voidvault.sqlite3` (or `$XDG_DATA_HOME/...`)
+- Android: app-private storage (`.../files/voidvault.sqlite3`)
+- Override: `VOIDVAULT_DB=/path/to/vault.sqlite3`
 
-Формат данных совместим с существующей схемой БД (`nonce || ciphertext`, base64).
+Data format is compatible with the existing DB schema (`nonce || ciphertext`, base64).
 
-## Сборка
+## Build
 
 ### Linux
 
@@ -65,7 +77,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Зависимости Debian/Ubuntu:
+Debian/Ubuntu dependencies:
 
 ```bash
 sudo apt-get install -y \
@@ -86,7 +98,7 @@ export JAVA_HOME=$HOME/.local/opt/jdk17
 bash packaging/android/build-apk.sh
 ```
 
-Результат: `target/android/voidvault-arm64-v8a.apk`
+Output: `target/android/voidvault-arm64-v8a.apk`
 
 ### Windows (cross-build)
 
@@ -94,29 +106,29 @@ bash packaging/android/build-apk.sh
 cargo xwin build --release --target x86_64-pc-windows-msvc
 ```
 
-## Архитектура
+## Architecture
 
 ```text
 src/
-  lib.rs                общий runtime: UI, состояние, Android entry
+  lib.rs                shared runtime: UI, state, Android entry
   main.rs               desktop entrypoint
-  vault_core.rs         Argon2id, AES-256-GCM, SQLite, TOTP, генератор
-  memguard.rs           Rust-обёртка над C/C++/ASM memory guard
+  vault_core.rs         Argon2id, AES-256-GCM, SQLite, TOTP, generator
+  memguard.rs           Rust wrapper over C/C++/ASM memory guard
 ui/
-  app.slint             нативный UI
+  app.slint             native UI
   fonts/                Space Grotesk / Space Mono
 native/
   asmguard_x86_64.S     x86-64 secure wipe / fence / flush / ct compare
   memguard.c            mlock / VirtualLock
-  memguard.cpp          безопасное обнуление
+  memguard.cpp          secure zeroization
 android/
   app/src/main/         manifest + resources
 packaging/
-  android/build-apk.sh  сборка APK
+  android/build-apk.sh  APK build
 ```
 
-## Примечание
+## Note
 
-VoidVault — локальный инструмент. Итоговая безопасность зависит от ОС, настроек устройства, шифрования диска и физического доступа.
+VoidVault is a local tool. Final security depends on the OS, device settings, disk encryption, and physical access.
 
-Лицензия: MIT
+MIT License

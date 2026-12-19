@@ -31,12 +31,13 @@ time = { version = "0.3", features = ["formatting", "local-offset"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "1.19", features = ["unstable-winit-030", "unstable-fontique-012", "renderer-skia", "renderer-software"] }
-libc = "0.2"
 arboard = "3"
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc = "0.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06", "renderer-skia", "compat-1-2", "std", "unstable-fontique-012"] }
-libc = "0.2"
 jni = "0.21"
 ndk-context = "0.1"
 
