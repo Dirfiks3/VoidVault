@@ -34,9 +34,9 @@
 
 - Нативний Android-застосунок (`NativeActivity`, arm64-v8a) на спільному коді з desktop.
 - Захист Android: `FLAG_SECURE`, `allowBackup=false`, вимкнені cloud/device transfer, `usesCleartextTraffic=false`, без дозволу `INTERNET`, база у private storage (`0700/0600`).
-- Криптографія: Argon2id (`64 MiB`, `3`, `p=4`, ключ `32` байти) + AES-256-GCM з AAD для кожного поля.
+- Криптографія: Argon2id (`64 MiB`, `6`, `p=4`, ключ `32` байти) + AES-256-GCM з AAD для кожного поля.
 - Пам'ять: ключ лише в RAM, wipe при блокуванні/виході, `mlock`/`VirtualLock` (де доступно), ASM-guard на x86_64 Linux/Android.
-- Поведінка: panic lock `Ctrl+Shift+L`, параноя-режим, автоочищення буфера обміну через 10 с, опційний `VOIDVAULT_PROTECT_SCREEN=1`.
+- Поведінка: panic lock `Ctrl+Shift+L`, параноя-режим (затримка 10 с), автоочищення буфера обміну через 10 с (буфер обміну — спільний ресурс ОС), опційний `VOIDVAULT_PROTECT_SCREEN=1`.
 
 ## Сховище
 

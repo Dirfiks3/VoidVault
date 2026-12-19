@@ -34,9 +34,9 @@
 
 - Native Android-App (`NativeActivity`, arm64-v8a) aus derselben Codebasis wie Desktop.
 - Android-Schutz: `FLAG_SECURE`, `allowBackup=false`, Cloud/Device-Transfer deaktiviert, `usesCleartextTraffic=false`, keine `INTERNET`-Berechtigung, Datenbank im privaten App-Speicher (`0700/0600`).
-- Kryptografie: Argon2id (`64 MiB`, `3`, `p=4`, `32`-Byte-Schlüssel) + AES-256-GCM mit AAD pro Feld.
+- Kryptografie: Argon2id (`64 MiB`, `6`, `p=4`, `32`-Byte-Schlüssel) + AES-256-GCM mit AAD pro Feld.
 - Speicher: Schlüssel nur im RAM, Wipe bei Lock/Exit, `mlock`/`VirtualLock` (wenn verfügbar), ASM-Guard auf x86_64 Linux/Android.
-- Verhalten: Panic Lock `Ctrl+Shift+L`, Paranoia-Modus, Clipboard-Auto-Clear nach 10 s, optional `VOIDVAULT_PROTECT_SCREEN=1`.
+- Verhalten: Panic Lock `Ctrl+Shift+L`, Paranoia-Modus (10 s Verzögerung), Clipboard-Auto-Clear nach 10 s (Zwischenablage ist OS-geteilt), optional `VOIDVAULT_PROTECT_SCREEN=1`.
 
 ## Speicherung
 

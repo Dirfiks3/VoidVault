@@ -80,7 +80,7 @@ impl KdfParams {
         Self {
             algorithm: "argon2id".to_string(),
             memory_kib: 65_536,
-            iterations: 3,
+            iterations: 6,
             parallelism: 4,
             hash_len: KEY_BYTES,
             salt,

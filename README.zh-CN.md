@@ -34,9 +34,9 @@
 
 - 原生 Android 应用（`NativeActivity`，arm64-v8a），与桌面端共用同一套代码。
 - Android 保护：`FLAG_SECURE`、`allowBackup=false`、禁用云备份/设备迁移、`usesCleartextTraffic=false`、无 `INTERNET` 权限、数据库位于应用私有存储（`0700/0600`）。
-- 加密：Argon2id（`64 MiB`、`3` 次迭代、`p=4`、`32` 字节密钥）+ AES-256-GCM（每个字段带 AAD）。
+- 加密：Argon2id（`64 MiB`、`6` 次迭代、`p=4`、`32` 字节密钥）+ AES-256-GCM（每个字段带 AAD）。
 - 内存：主密钥仅存在于进程内存，锁定/退出时清除；`mlock`/`VirtualLock`（可用时）；x86_64 Linux/Android 使用 ASM 内存保护例程。
-- 行为：紧急锁定 `Ctrl+Shift+L`、失焦锁定模式、剪贴板 10 秒自动清除、可选 `VOIDVAULT_PROTECT_SCREEN=1`。
+- 行为：紧急锁定 `Ctrl+Shift+L`、失焦锁定模式（10 秒延迟）、剪贴板 10 秒自动清除（剪贴板为系统共享资源）、可选 `VOIDVAULT_PROTECT_SCREEN=1`。
 
 ## 存储位置
 

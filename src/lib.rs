@@ -45,6 +45,7 @@ struct AppState {
     clipboard: Option<arboard::Clipboard>,
     clipboard_value: Option<String>,
     clipboard_deadline: Option<Instant>,
+    focus_lock_deadline: Option<Instant>,
     unlock_rx: Option<Receiver<UnlockOutcome>>,
 }
 
@@ -294,6 +295,7 @@ fn lock_vault(ui: &AppWindow, state: &Rc<RefCell<AppState>>, reason: &str) {
         {
             state.clipboard = None;
         }
+        state.focus_lock_deadline = None;
         state.unlock_rx = None;
     }
 
@@ -500,7 +502,7 @@ fn regenerate_generator(ui: &AppWindow) {
 
 fn copy_feedback(ui: &AppWindow, state: &Rc<RefCell<AppState>>, value: &str, label: &str) {
     match copy_secret(state, value) {
-        Ok(()) => ui.set_status_line(label.to_string().into()),
+        Ok(()) => ui.set_status_line(format!("{label} (10 с, буфер обмена риск)").into()),
         Err(error) => ui.set_status_line(format!("Ошибка буфера: {error}").into()),
     }
 }
@@ -696,6 +698,14 @@ fn tick(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
             }
         }
 
+        let focus_due = state
+            .borrow()
+            .focus_lock_deadline
+            .is_some_and(|deadline| Instant::now() >= deadline);
+        if focus_due && ui.get_paranoia() {
+            lock_reason = Some("FOCUS LOCK");
+        }
+
         let minutes = ui.get_auto_lock_minutes().max(1) as u64;
         let idle = state.borrow().last_activity.elapsed();
         if idle >= Duration::from_secs(minutes * 60) {
@@ -755,10 +765,18 @@ fn install_system_hooks(ui: &AppWindow, state: &Rc<RefCell<AppState>>) {
                     state.last_activity = Instant::now();
                 }
             }
+            WindowEvent::Focused(true) => {
+                if let Ok(mut st) = state.try_borrow_mut() {
+                    st.focus_lock_deadline = None;
+                }
+            }
             WindowEvent::Focused(false) | WindowEvent::Occluded(true) => {
                 if let Some(ui) = weak.upgrade() {
                     if ui.get_unlocked() && ui.get_paranoia() {
-                        panic_lock(&ui, &state);
+                        if let Ok(mut st) = state.try_borrow_mut() {
+                            // Delay lock to avoid accidental Alt+Tab lockups.
+                            st.focus_lock_deadline = Some(Instant::now() + Duration::from_secs(10));
+                        }
                     }
                 }
             }
@@ -1018,6 +1036,7 @@ pub fn run_app(ui: AppWindow) -> Result<(), Box<dyn std::error::Error>> {
         clipboard: None,
         clipboard_value: None,
         clipboard_deadline: None,
+        focus_lock_deadline: None,
         unlock_rx: None,
     }));
 

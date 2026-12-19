@@ -45,7 +45,7 @@
 - Database stored in app-private storage (`0700/0600`).
 
 ### Crypto and memory
-- Argon2id: `64 MiB`, `3` iterations, `parallelism 4`, `32`-byte key.
+- Argon2id: `64 MiB`, `6` iterations, `parallelism 4`, `32`-byte key.
 - AES-256-GCM per field. AAD binds ciphertext to record ID and field name.
 - Master key lives in process memory only and is wiped on lock/exit.
 - Memory guard: `mlock`/`VirtualLock` (where available) + secure wipe.
@@ -54,8 +54,8 @@
 
 ### Behavior
 - Panic lock: `Ctrl+Shift+L`.
-- Paranoia mode: lock on focus loss/minimize.
-- Clipboard auto-clear after 10 seconds (only when the value still belongs to the app).
+- Paranoia mode: lock on focus loss/minimize (10 s grace period).
+- Clipboard auto-clear after 10 seconds (only when the value still belongs to the app). Clipboard is an OS-shared surface; avoid it for high-risk secrets when possible.
 - Optional Linux screen protection: `VOIDVAULT_PROTECT_SCREEN=1`.
 
 ## Storage
@@ -127,8 +127,11 @@ packaging/
   android/build-apk.sh  APK build
 ```
 
-## Note
+## Security notes
 
-VoidVault is a local tool. Final security depends on the OS, device settings, disk encryption, and physical access.
+- New vaults use Argon2id `t=6` by default. Existing vaults keep their stored KDF parameters.
+- Field values are encrypted. SQLite metadata/schema remains visible to someone with file access.
+- Clipboard is convenient but unsafe on compromised systems; 10 s auto-clear reduces exposure but does not remove it.
+- x86_64 uses hand-written ASM wipe/fence routines; other targets use volatile zeroization with compiler barriers.
 
 MIT License
